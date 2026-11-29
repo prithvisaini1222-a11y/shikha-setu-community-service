@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useTransition } from 'react';
+import Link from 'next/link';
 import { createDonationAction } from '@/actions/donation';
 import { Badge, ProgressBar, Button } from '@/components/ui/atoms';
 import { HeartHandshake, CheckCircle2, Package, Loader2, ShieldCheck, X } from 'lucide-react';
@@ -9,9 +10,14 @@ import confetti from 'canvas-confetti';
 interface SponsorNeedModalProps {
   need: any;
   buttonLabel?: string;
+  currentUserRole?: string | null;
 }
 
-export function SponsorNeedModal({ need, buttonLabel = 'Support this Need' }: SponsorNeedModalProps) {
+export function SponsorNeedModal({
+  need,
+  buttonLabel = 'Support this Need',
+  currentUserRole = null,
+}: SponsorNeedModalProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [quantity, setQuantity] = useState(Math.min(5, Math.max(1, need.requiredQuantity - need.fulfilledQuantity)));
   const [itemDescription, setItemDescription] = useState(`Sets of ${need.title}`);
@@ -51,13 +57,31 @@ export function SponsorNeedModal({ need, buttonLabel = 'Support this Need' }: Sp
 
   return (
     <>
-      <button
-        onClick={() => setIsOpen(true)}
-        className="px-4 py-2 rounded-[10px] bg-[#4B749F] hover:bg-[#5880d3] text-white font-semibold text-xs shadow-xs transition-all duration-200 hover:-translate-y-px hover:shadow-sm active:scale-[0.975] flex items-center gap-1.5 cursor-pointer"
-      >
-        <HeartHandshake className="w-3.5 h-3.5" />
-        <span>{buttonLabel}</span>
-      </button>
+      {!currentUserRole ? (
+        <Link
+          href={`/auth/register?role=donor&redirect=${encodeURIComponent(`/needs/${need.id}`)}`}
+          className="px-4 py-2 rounded-[10px] bg-[#2E7D4E] hover:bg-[#24663F] text-white font-semibold text-xs shadow-xs transition-all duration-200 hover:-translate-y-px hover:shadow-sm inline-flex items-center gap-1.5"
+        >
+          <HeartHandshake className="w-3.5 h-3.5" />
+          <span>{buttonLabel}</span>
+        </Link>
+      ) : currentUserRole !== 'DONOR' && currentUserRole !== 'ADMIN' ? (
+        <span
+          title="Sponsorship pledges require a Donor / Sponsor account"
+          className="px-3.5 py-2 rounded-[10px] bg-[#FAFBF9] border border-[#E2E8E0] text-[#5B6B60] font-semibold text-xs inline-flex items-center gap-1.5"
+        >
+          <HeartHandshake className="w-3.5 h-3.5" />
+          <span>Donor Role Only</span>
+        </span>
+      ) : (
+        <button
+          onClick={() => setIsOpen(true)}
+          className="px-4 py-2 rounded-[10px] bg-[#4B749F] hover:bg-[#5880d3] text-white font-semibold text-xs shadow-xs transition-all duration-200 hover:-translate-y-px hover:shadow-sm active:scale-[0.975] flex items-center gap-1.5 cursor-pointer"
+        >
+          <HeartHandshake className="w-3.5 h-3.5" />
+          <span>{buttonLabel}</span>
+        </button>
+      )}
 
       {/* Requirement 11: Standardized Modal Animation */}
       {isOpen && (

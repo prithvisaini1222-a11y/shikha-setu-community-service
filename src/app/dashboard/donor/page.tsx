@@ -7,7 +7,7 @@ import { DonorDashboardClient } from '@/components/donor/DonorDashboardClient';
 export const dynamic = 'force-dynamic';
 
 export default async function DonorDashboardPage() {
-  const user = await requireRole(UserRole.DONOR);
+  const user = await requireRole(UserRole.DONOR, 'Donor Portal');
 
   const [donations, availableNeeds] = await Promise.all([
     prisma.donation.findMany({

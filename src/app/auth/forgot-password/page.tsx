@@ -2,12 +2,16 @@
 
 import React, { useState, useTransition } from 'react';
 import Link from 'next/link';
+import { sendPasswordResetEmail } from 'firebase/auth';
+import { getFirebaseAuth } from '@/lib/firebase/client';
+import { requestPasswordResetAction } from '@/actions/auth';
 import { Mail, ArrowLeft, CheckCircle2, ArrowRight, ShieldCheck, AlertCircle } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
   const [isSubmitted, setIsSubmitted] = useState(false);
+  const [statusMessage, setStatusMessage] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
@@ -19,15 +23,35 @@ export default function ForgotPasswordPage() {
     }
 
     setError(null);
-    startTransition(() => {
-      setTimeout(() => {
-        setIsSubmitted(true);
-        confetti({
-          particleCount: 40,
-          spread: 60,
-          origin: { y: 0.6 }
-        });
-      }, 500);
+    startTransition(async () => {
+      const fd = new FormData();
+      fd.append('email', email);
+      const res = await requestPasswordResetAction(fd);
+      if (res?.error) {
+        setError(res.error);
+        return;
+      }
+
+      // Trigger Firebase Password Reset Email for Firebase-backed / Gmail users cleanly
+      const auth = getFirebaseAuth();
+      if (auth) {
+        try {
+          await sendPasswordResetEmail(auth, email.trim());
+        } catch {
+          // Intentionally ignored so enumeration protection holds even if user exists only locally
+        }
+      }
+
+      setStatusMessage(
+        res?.message ||
+          `If an eligible account exists for ${email}, a password recovery email or token has been issued.`
+      );
+      setIsSubmitted(true);
+      confetti({
+        particleCount: 40,
+        spread: 60,
+        origin: { y: 0.6 },
+      });
     });
   };
 
@@ -62,7 +86,12 @@ export default function ForgotPasswordPage() {
                 <span>Verification Link Dispatched</span>
               </div>
               <p className="text-[11px] leading-relaxed text-[#4E5C53]">
-                If an account exists for <strong className="text-[#25352B]">{email}</strong>, a secure one-time password reset token has been dispatched.
+                {statusMessage || (
+                  <>
+                    If an account exists for <strong className="text-[#25352B]">{email}</strong>, a
+                    secure one-time password reset token has been dispatched.
+                  </>
+                )}
               </p>
             </div>
 

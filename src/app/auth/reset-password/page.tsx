@@ -1,25 +1,35 @@
 'use client';
 
-import React, { useState, useTransition } from 'react';
+import React, { Suspense, useEffect, useState, useTransition } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { Lock, Eye, EyeOff, CheckCircle2, ArrowRight, ShieldCheck, AlertCircle } from 'lucide-react';
+import { useSearchParams } from 'next/navigation';
+import { completePasswordResetAction } from '@/actions/auth';
+import { Lock, Eye, EyeOff, CheckCircle2, ArrowRight, AlertCircle } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
-export default function ResetPasswordPage() {
-  const router = useRouter();
-  const [token, setToken] = useState('');
+function ResetPasswordFormInner() {
+  const searchParams = useSearchParams();
+  const initialToken = searchParams.get('token') || '';
+
+  const [token, setToken] = useState(initialToken);
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSuccess, setIsSuccess] = useState(false);
+  const [isAdminAccount, setIsAdminAccount] = useState(false);
   const [isPending, startTransition] = useTransition();
+
+  useEffect(() => {
+    if (initialToken && !token) {
+      setToken(initialToken);
+    }
+  }, [initialToken, token]);
 
   const handleResetSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!token.trim()) {
-      setError('Please provide the recovery token sent to your email.');
+      setError('Please provide the invitation or recovery token.');
       return;
     }
     if (password.length < 8) {
@@ -32,15 +42,25 @@ export default function ResetPasswordPage() {
     }
 
     setError(null);
-    startTransition(() => {
-      setTimeout(() => {
-        setIsSuccess(true);
-        confetti({
-          particleCount: 50,
-          spread: 60,
-          origin: { y: 0.6 }
-        });
-      }, 500);
+    startTransition(async () => {
+      const fd = new FormData();
+      fd.append('token', token.trim());
+      fd.append('password', password);
+      fd.append('confirmPassword', confirmPassword);
+
+      const res = await completePasswordResetAction(fd);
+      if (res?.error) {
+        setError(res.error);
+        return;
+      }
+
+      setIsAdminAccount(Boolean(res?.isAdmin));
+      setIsSuccess(true);
+      confetti({
+        particleCount: 50,
+        spread: 60,
+        origin: { y: 0.6 },
+      });
     });
   };
 
@@ -56,7 +76,7 @@ export default function ResetPasswordPage() {
             Set New Password
           </h1>
           <p className="text-xs text-[#647067] leading-relaxed">
-            Create a secure new password for your verified ShikshaSetu account.
+            Create a secure password for your ShikshaSetu account using your one-time token.
           </p>
         </div>
 
@@ -75,15 +95,18 @@ export default function ResetPasswordPage() {
                 <span>Password Successfully Updated</span>
               </div>
               <p className="text-[11px] leading-relaxed text-[#4E5C53]">
-                Your account credentials have been securely updated. You can now sign in using your new credentials.
+                Your account credentials have been securely saved.{' '}
+                {isAdminAccount
+                  ? 'Use the Admin Login option on the Sign In page to enter the Admin Portal.'
+                  : 'You can now sign in using your updated password.'}
               </p>
             </div>
 
             <Link
-              href="/auth/login"
+              href={isAdminAccount ? '/auth/login?mode=admin' : '/auth/login'}
               className="w-full py-2.5 rounded-xl bg-[#4F9D69] hover:bg-[#3E8555] text-white text-xs font-bold shadow-xs transition-all flex items-center justify-center gap-2"
             >
-              <span>Sign In to Your Workspace</span>
+              <span>{isAdminAccount ? 'Continue to Admin Login' : 'Sign In to Your Workspace'}</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>
@@ -91,14 +114,14 @@ export default function ResetPasswordPage() {
           <form onSubmit={handleResetSubmit} className="space-y-4 text-left">
             <div>
               <label className="block text-xs font-semibold text-[#25352B] mb-1.5">
-                Recovery Token / Verification Code
+                Invitation / Recovery Token
               </label>
               <input
                 type="text"
                 required
                 value={token}
                 onChange={(e) => setToken(e.target.value)}
-                placeholder="Enter 6-digit code or reset token"
+                placeholder="Paste your one-time setup or recovery token"
                 className="w-full px-3.5 py-2 text-xs border border-[#E2E8E0] rounded-xl focus:outline-none focus:border-[#4F9D69] focus:bg-white bg-[#FAFBF9] text-[#25352B] transition-colors font-mono"
               />
             </div>
@@ -164,3 +187,16 @@ export default function ResetPasswordPage() {
   );
 }
 
+export default function ResetPasswordPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-[85vh] flex items-center justify-center bg-[#F8F7F2] text-xs text-[#647067]">
+          Loading credential setup...
+        </div>
+      }
+    >
+      <ResetPasswordFormInner />
+    </Suspense>
+  );
+}

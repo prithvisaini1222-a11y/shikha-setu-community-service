@@ -5,19 +5,22 @@ import { getCurrentUser } from '@/lib/auth/session';
 import { createNeedSchema } from '@/lib/validations';
 import { sendNotification } from '@/lib/notifications/service';
 import { issueVolunteerCertificate } from '@/lib/certificates/generator';
-import { NeedCategory, RequestStatus, SessionStatus, UrgencyLevel } from '@prisma/client';
+import { NeedCategory, RequestStatus, SessionStatus, UrgencyLevel, UserRole } from '@prisma/client';
 import { revalidatePath } from 'next/cache';
 
 export async function createNeedAction(formData: FormData) {
   const user = await getCurrentUser();
+  if (!user || (user.role !== UserRole.INSTITUTION && user.role !== UserRole.ADMIN)) {
+    return { error: 'Unauthorized: Institution or Admin role required.' };
+  }
   let institutionId = user?.institutionId;
   if (!institutionId && user?.id) {
     const inst = await prisma.institution.findFirst({ where: { userId: user.id } });
     institutionId = inst?.id;
   }
 
-  if (!user || !institutionId) {
-    return { error: 'You must be logged in as an institution.' };
+  if (!institutionId) {
+    return { error: 'Institution record not found for this account.' };
   }
 
   const rawData = {
@@ -61,13 +64,16 @@ export async function approveVolunteerRequestAction({
   meetingLinkOrRoom?: string;
 }) {
   const user = await getCurrentUser();
+  if (!user || (user.role !== UserRole.INSTITUTION && user.role !== UserRole.ADMIN)) {
+    return { error: 'Unauthorized' };
+  }
   let institutionId = user?.institutionId;
   if (!institutionId && user?.id) {
     const inst = await prisma.institution.findFirst({ where: { userId: user.id } });
     institutionId = inst?.id;
   }
 
-  if (!user || !institutionId) return { error: 'Unauthorized' };
+  if (!institutionId) return { error: 'Unauthorized' };
 
   const request = await prisma.volunteerRequest.findUnique({
     where: { id: requestId },
@@ -120,7 +126,13 @@ export async function approveVolunteerRequestAction({
 
 export async function rejectVolunteerRequestAction(requestId: string) {
   const user = await getCurrentUser();
-  if (!user || !user.institutionId) return { error: 'Unauthorized' };
+  if (!user || (user.role !== UserRole.INSTITUTION && user.role !== UserRole.ADMIN)) {
+    return { error: 'Unauthorized' };
+  }
+  const inst = user.institutionId
+    ? { id: user.institutionId }
+    : await prisma.institution.findFirst({ where: { userId: user.id }, select: { id: true } });
+  if (!inst && user.role !== UserRole.ADMIN) return { error: 'Unauthorized' };
 
   await prisma.volunteerRequest.update({
     where: { id: requestId },
@@ -141,13 +153,16 @@ export async function verifySessionAndIssueCertificateAction({
   institutionFeedback: string;
 }) {
   const user = await getCurrentUser();
+  if (!user || (user.role !== UserRole.INSTITUTION && user.role !== UserRole.ADMIN)) {
+    return { error: 'Unauthorized' };
+  }
   let institutionId = user?.institutionId;
   if (!institutionId && user?.id) {
     const inst = await prisma.institution.findFirst({ where: { userId: user.id } });
     institutionId = inst?.id;
   }
 
-  if (!user || !institutionId) return { error: 'Unauthorized' };
+  if (!institutionId) return { error: 'Unauthorized' };
 
   const session = await prisma.session.findUnique({
     where: { id: sessionId },

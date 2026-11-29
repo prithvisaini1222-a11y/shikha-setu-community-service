@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState, useTransition } from 'react';
+import React, { useState, useTransition, useEffect } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { updateSessionStatusAction } from '@/actions/volunteer';
 import { answerDoubtAction } from '@/actions/learning';
 import { Badge, Button, ProgressBar } from '@/components/ui/atoms';
@@ -52,6 +53,7 @@ export function VolunteerDashboardClient({
   requests,
   doubts = [],
 }: VolunteerDashboardClientProps) {
+  const searchParams = useSearchParams();
   const [activeTab, setActiveTab] = useState<
     | 'overview'
     | 'opportunities'
@@ -64,6 +66,27 @@ export function VolunteerDashboardClient({
     | 'messages'
     | 'profile'
   >('overview');
+
+  useEffect(() => {
+    const tab = searchParams.get('tab');
+    if (
+      tab &&
+      [
+        'overview',
+        'opportunities',
+        'teach',
+        'sessions',
+        'doubts',
+        'contributions',
+        'skills',
+        'certificates',
+        'messages',
+        'profile',
+      ].includes(tab)
+    ) {
+      setActiveTab(tab as any);
+    }
+  }, [searchParams]);
 
   const [selectedOpportunity, setSelectedOpportunity] = useState<any | null>(null);
   const [selectedSession, setSelectedSession] = useState<any | null>(null);
@@ -96,12 +119,12 @@ export function VolunteerDashboardClient({
           prev.map((d) =>
             d.id === doubtId
               ? {
-                  ...d,
-                  status: 'ANSWERED',
-                  answer: answerText.trim(),
-                  answeredBy: { name: volunteer.fullName || 'Verified Educator', role: 'VOLUNTEER' },
-                  answeredAt: new Date().toISOString(),
-                }
+                ...d,
+                status: 'ANSWERED',
+                answer: answerText.trim(),
+                answeredBy: { name: volunteer.fullName || 'Verified Educator', role: 'VOLUNTEER' },
+                answeredAt: new Date().toISOString(),
+              }
               : d
           )
         );
@@ -226,11 +249,10 @@ export function VolunteerDashboardClient({
                   key={item.id}
                   type="button"
                   onClick={() => setActiveTab(item.id as any)}
-                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                    isActive
-                      ? 'bg-[#EEF7F0] text-[#1B4D2F] font-bold shadow-2xs'
-                      : 'text-[#4E5C53] hover:bg-[#FAFBF9] hover:text-[#18261E]'
-                  }`}
+                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${isActive
+                    ? 'bg-[#EEF7F0] text-[#1B4D2F] font-bold shadow-2xs'
+                    : 'text-[#4E5C53] hover:bg-[#FAFBF9] hover:text-[#18261E]'
+                    }`}
                 >
                   <div className="flex items-center gap-2.5">
                     <Icon className={`w-4 h-4 ${isActive ? 'text-[#2E7D4E]' : 'text-[#8E9990]'}`} />
@@ -238,11 +260,10 @@ export function VolunteerDashboardClient({
                   </div>
                   {item.count !== undefined && item.count > 0 && (
                     <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                        isActive
-                          ? 'bg-white text-[#1B4D2F] border border-[#78B98A]/30'
-                          : 'bg-[#FAFBF9] text-[#647067] border border-[#E2E8E0]'
-                      }`}
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${isActive
+                        ? 'bg-white text-[#1B4D2F] border border-[#78B98A]/30'
+                        : 'bg-[#FAFBF9] text-[#647067] border border-[#E2E8E0]'
+                        }`}
                     >
                       {item.count}
                     </span>
@@ -601,33 +622,30 @@ export function VolunteerDashboardClient({
                   <button
                     type="button"
                     onClick={() => setDoubtFilter('ALL')}
-                    className={`px-3 py-1 rounded-lg font-semibold transition-all cursor-pointer ${
-                      doubtFilter === 'ALL'
-                        ? 'bg-[#2E7D4E] text-white shadow-xs'
-                        : 'text-[#647067] hover:text-[#18261E]'
-                    }`}
+                    className={`px-3 py-1 rounded-lg font-semibold transition-all cursor-pointer ${doubtFilter === 'ALL'
+                      ? 'bg-[#2E7D4E] text-white shadow-xs'
+                      : 'text-[#647067] hover:text-[#18261E]'
+                      }`}
                   >
                     All ({doubtList.length})
                   </button>
                   <button
                     type="button"
                     onClick={() => setDoubtFilter('OPEN')}
-                    className={`px-3 py-1 rounded-lg font-semibold transition-all cursor-pointer ${
-                      doubtFilter === 'OPEN'
-                        ? 'bg-[#2E7D4E] text-white shadow-xs'
-                        : 'text-[#647067] hover:text-[#18261E]'
-                    }`}
+                    className={`px-3 py-1 rounded-lg font-semibold transition-all cursor-pointer ${doubtFilter === 'OPEN'
+                      ? 'bg-[#2E7D4E] text-white shadow-xs'
+                      : 'text-[#647067] hover:text-[#18261E]'
+                      }`}
                   >
                     Pending ({openDoubtsCount})
                   </button>
                   <button
                     type="button"
                     onClick={() => setDoubtFilter('ANSWERED')}
-                    className={`px-3 py-1 rounded-lg font-semibold transition-all cursor-pointer ${
-                      doubtFilter === 'ANSWERED'
-                        ? 'bg-[#2E7D4E] text-white shadow-xs'
-                        : 'text-[#647067] hover:text-[#18261E]'
-                    }`}
+                    className={`px-3 py-1 rounded-lg font-semibold transition-all cursor-pointer ${doubtFilter === 'ANSWERED'
+                      ? 'bg-[#2E7D4E] text-white shadow-xs'
+                      : 'text-[#647067] hover:text-[#18261E]'
+                      }`}
                   >
                     Answered ({doubtList.length - openDoubtsCount})
                   </button>
@@ -644,11 +662,10 @@ export function VolunteerDashboardClient({
 
               {answerFeedback && (
                 <div
-                  className={`p-3 rounded-xl text-xs font-semibold flex items-center gap-2 ${
-                    answerFeedback.type === 'success'
-                      ? 'bg-[#EEF7F0] text-[#1B4D2F] border border-[#78B98A]/30'
-                      : 'bg-red-50 text-red-700 border border-red-200'
-                  }`}
+                  className={`p-3 rounded-xl text-xs font-semibold flex items-center gap-2 ${answerFeedback.type === 'success'
+                    ? 'bg-[#EEF7F0] text-[#1B4D2F] border border-[#78B98A]/30'
+                    : 'bg-red-50 text-red-700 border border-red-200'
+                    }`}
                 >
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
                   <span>{answerFeedback.message}</span>

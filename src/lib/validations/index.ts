@@ -7,23 +7,22 @@ export const loginSchema = z.object({
 });
 
 export const registerSchema = z.object({
-  name: z.string().min(2, 'Name must be at least 2 characters'),
-  email: z.string().email('Please enter a valid email address'),
+  name: z.string().trim().min(2, 'Full name must be at least 2 characters'),
+  email: z.string().trim().email('Please enter a valid email address'),
   password: z.string().min(6, 'Password must be at least 6 characters'),
-  role: z.nativeEnum(UserRole, {
-    message: 'Please select a valid role',
+  role: z.enum([UserRole.LEARNER, UserRole.VOLUNTEER, UserRole.DONOR], {
+    message: 'Public registration is available for Student, Volunteer, or Donor accounts only.',
   }),
-  // Optional institution fields
-  orgName: z.string().optional(),
-  registrationNumber: z.string().optional(),
-  city: z.string().optional(),
-  state: z.string().optional(),
-  // Optional volunteer fields
+  // Student / Learner fields
+  classLevel: z.number().min(6).max(10).optional(),
+  consentAccepted: z.boolean().optional(),
+  // Volunteer / Teacher fields
   skills: z.string().optional(),
   subjects: z.string().optional(),
   classes: z.string().optional(),
-  // Optional learner fields
-  classLevel: z.number().min(6).max(10).optional(),
+  experienceYears: z.coerce.number().min(0).max(60).optional(),
+  // Donor / Sponsor fields
+  donorType: z.string().optional(),
 });
 
 export const createNeedSchema = z.object({

@@ -1,6 +1,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { prisma } from '@/lib/db/prisma';
+import { getCurrentUser } from '@/lib/auth/session';
 import { ProgressBar } from '@/components/ui/atoms';
 import { SponsorNeedModal } from '@/components/donations/SponsorNeedModal';
 import {
@@ -20,6 +21,7 @@ import {
 export const dynamic = 'force-dynamic';
 
 export default async function DonatePage() {
+  const currentUser = await getCurrentUser();
   const resourceNeeds = await prisma.institutionNeed.findMany({
     where: {
       category: { notIn: ['TEACHING', 'MENTORING'] },
@@ -285,7 +287,11 @@ export default async function DonatePage() {
                     >
                       View Details
                     </Link>
-                    <SponsorNeedModal need={need} buttonLabel="Support this Need" />
+                    <SponsorNeedModal
+                      need={need}
+                      buttonLabel="Support this Need"
+                      currentUserRole={currentUser?.role || null}
+                    />
                   </div>
                 </div>
               );

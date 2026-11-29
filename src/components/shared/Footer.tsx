@@ -37,7 +37,7 @@ export function Footer() {
             <div className="pt-1 flex items-center gap-2">
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#EEF7F0] text-[#4F9D69] text-[11px] font-bold border border-[#78B98A]/30">
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>verified non-profit</span>
+                <span>Verified Non-Profit</span>
               </span>
             </div>
           </div>

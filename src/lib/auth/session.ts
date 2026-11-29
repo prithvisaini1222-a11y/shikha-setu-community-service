@@ -2,6 +2,13 @@ import { cookies } from 'next/headers';
 import { prisma } from '@/lib/db/prisma';
 import { UserRole } from '@prisma/client';
 import { redirect } from 'next/navigation';
+import { getRoleDashboardPath } from './rbac';
+import {
+  AdminModuleId,
+  parseAdminPermissions,
+  isSuperAdminRole,
+} from '@/lib/admin/permissions';
+import { signSessionToken, verifySessionToken } from './session-token';
 
 export const SESSION_COOKIE_NAME = 'shikshasetu_session_uid';
 
@@ -12,6 +19,9 @@ export interface AuthSessionUser {
   role: UserRole;
   avatar: string | null;
   isVerified: boolean;
+  isActive: boolean;
+  adminRole: string | null;
+  adminPermissions: AdminModuleId[];
   institutionId?: string;
   volunteerId?: string;
   learnerId?: string;
@@ -21,7 +31,8 @@ export interface AuthSessionUser {
 export async function getCurrentUser(): Promise<AuthSessionUser | null> {
   try {
     const cookieStore = await cookies();
-    const sessionUserId = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+    const rawCookie = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+    const sessionUserId = verifySessionToken(rawCookie);
 
     if (!sessionUserId) {
       return null;
@@ -36,9 +47,14 @@ export async function getCurrentUser(): Promise<AuthSessionUser | null> {
       },
     });
 
-    if (!user) {
+    if (!user || !user.isActive) {
       return null;
     }
+
+    const adminPermissions =
+      user.role === UserRole.ADMIN
+        ? parseAdminPermissions(user.adminPermissionsJson, user.adminRole)
+        : [];
 
     return {
       id: user.id,
@@ -47,6 +63,9 @@ export async function getCurrentUser(): Promise<AuthSessionUser | null> {
       role: user.role,
       avatar: user.avatar,
       isVerified: user.isVerified,
+      isActive: user.isActive,
+      adminRole: user.adminRole ?? null,
+      adminPermissions,
       institutionId: user.institution?.id,
       volunteerId: user.volunteer?.id,
       learnerId: user.learner?.id,
@@ -58,35 +77,50 @@ export async function getCurrentUser(): Promise<AuthSessionUser | null> {
   }
 }
 
-export async function requireAuth(): Promise<AuthSessionUser> {
+export async function requireAuth(redirectBackPath?: string): Promise<AuthSessionUser> {
   const user = await getCurrentUser();
   if (!user) {
+    if (redirectBackPath && redirectBackPath.startsWith('/')) {
+      redirect(`/auth/login?redirect=${encodeURIComponent(redirectBackPath)}`);
+    }
     redirect('/auth/login');
   }
   return user;
 }
 
-export async function requireRole(allowedRoles: UserRole | UserRole[]): Promise<AuthSessionUser> {
+export async function requireRole(
+  allowedRoles: UserRole | UserRole[],
+  sectionLabel?: string
+): Promise<AuthSessionUser> {
   const user = await requireAuth();
   const roles = Array.isArray(allowedRoles) ? allowedRoles : [allowedRoles];
   if (!roles.includes(user.role)) {
-    redirect(`/dashboard/${user.role.toLowerCase()}`);
+    const targetHome = getRoleDashboardPath(user.role);
+    const params = new URLSearchParams({ accessDenied: '1' });
+    if (sectionLabel) params.set('from', sectionLabel);
+    redirect(`${targetHome}?${params.toString()}`);
+  }
+  if (
+    user.role === UserRole.ADMIN &&
+    (!user.adminRole || (!isSuperAdminRole(user.adminRole) && user.adminPermissions.length === 0))
+  ) {
+    redirect('/auth/login?accessDenied=1');
   }
   return user;
 }
 
 export async function requireAdmin(): Promise<AuthSessionUser> {
-  return requireRole(UserRole.ADMIN);
+  return requireRole(UserRole.ADMIN, 'Admin Console');
 }
 
 export async function setSessionUser(userId: string) {
   const cookieStore = await cookies();
-  cookieStore.set(SESSION_COOKIE_NAME, userId, {
+  cookieStore.set(SESSION_COOKIE_NAME, signSessionToken(userId), {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax',
     path: '/',
-    maxAge: 60 * 60 * 24 * 30, // 30 days
+    maxAge: 60 * 60 * 24 * 7,
   });
 }
 

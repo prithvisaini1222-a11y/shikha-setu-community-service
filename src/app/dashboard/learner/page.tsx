@@ -3,16 +3,17 @@ import { requireRole } from '@/lib/auth/session';
 import { UserRole } from '@prisma/client';
 import { prisma } from '@/lib/db/prisma';
 import { LearnerDashboardClient } from '@/components/learning/LearnerDashboardClient';
+import { filterVisibleSubjects } from '@/lib/learning/video-counts';
 
 export const dynamic = 'force-dynamic';
 
 export default async function LearnerDashboardPage({
   searchParams,
 }: {
-  searchParams: Promise<{ welcome?: string; chooseClass?: string }>;
+  searchParams: Promise<{ welcome?: string; chooseClass?: string; section?: string }>;
 }) {
-  const user = await requireRole(UserRole.LEARNER);
-  const { welcome, chooseClass } = (await searchParams) || {};
+  const user = await requireRole(UserRole.LEARNER, 'Student Portal');
+  const { welcome, chooseClass, section } = (await searchParams) || {};
 
   // Fetch learner details
   let learner = await prisma.learner.findFirst({
@@ -77,7 +78,7 @@ export default async function LearnerDashboardPage({
   const activeClassLevel = learner.classLevel || 6;
 
   // Fetch actual curriculum data, upcoming sessions, video progress, doubts, and quizzes
-  const [classData, upcomingSessions, videoProgress, savedVideos, learnerDoubts, classQuizzes, classQuestions] =
+  const [classData, upcomingSessions, videoProgress, savedVideos, learnerDoubts, classQuizzes, classQuestions, pyqAndOverviewVideos] =
     await Promise.all([
       prisma.class.findUnique({
         where: { classNumber: activeClassLevel },
@@ -86,14 +87,31 @@ export default async function LearnerDashboardPage({
             orderBy: { order: 'asc' },
             include: {
               chapters: {
+                where: { syllabusStatus: 'CURRENT_2026_27' },
                 orderBy: { chapterNumber: 'asc' },
                 include: {
-                  lessons: { orderBy: { lessonNumber: 'asc' } },
-                  videos: { where: { isApproved: true }, orderBy: { order: 'asc' } },
+                  lessons: { where: { mappingStatus: 'VERIFIED' }, orderBy: { lessonNumber: 'asc' } },
+                  videos: {
+                    where: {
+                      isApproved: true,
+                      syllabusStatus: 'CURRENT_2026_27',
+                      isPyq: false,
+                      mappingStatus: { in: ['VERIFIED', 'SUPPLEMENTARY'] },
+                    },
+                    orderBy: { order: 'asc' },
+                  },
                   topics: {
                     orderBy: { order: 'asc' },
                     include: {
-                      videos: { where: { isApproved: true }, orderBy: { order: 'asc' } },
+                      videos: {
+                        where: {
+                          isApproved: true,
+                          syllabusStatus: 'CURRENT_2026_27',
+                          isPyq: false,
+                          mappingStatus: { in: ['VERIFIED', 'SUPPLEMENTARY'] },
+                        },
+                        orderBy: { order: 'asc' },
+                      },
                     },
                   },
                 },
@@ -113,47 +131,47 @@ export default async function LearnerDashboardPage({
       }),
       learner.id
         ? prisma.learnerVideoProgress.findMany({
-            where: { learnerId: learner.id },
-            include: {
-              video: {
-                include: {
-                  chapter: {
-                    include: { subject: { include: { class: true } } },
-                  },
+          where: { learnerId: learner.id },
+          include: {
+            video: {
+              include: {
+                chapter: {
+                  include: { subject: { include: { class: true } } },
                 },
               },
             },
-            orderBy: { lastWatchedAt: 'desc' },
-            take: 10,
-          })
+          },
+          orderBy: { lastWatchedAt: 'desc' },
+          take: 10,
+        })
         : [],
       learner.id
         ? prisma.savedVideo.findMany({
-            where: { learnerId: learner.id },
-            include: {
-              video: {
-                include: {
-                  chapter: {
-                    include: { subject: { include: { class: true } } },
-                  },
+          where: { learnerId: learner.id },
+          include: {
+            video: {
+              include: {
+                chapter: {
+                  include: { subject: { include: { class: true } } },
                 },
               },
             },
-            orderBy: { createdAt: 'desc' },
-            take: 4,
-          })
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 4,
+        })
         : [],
       learner.id
         ? prisma.doubt.findMany({
-            where: { learnerId: learner.id },
-            include: {
-              subject: true,
-              chapter: true,
-              answeredBy: { select: { name: true, role: true } },
-            },
-            orderBy: { createdAt: 'desc' },
-            take: 20,
-          })
+          where: { learnerId: learner.id },
+          include: {
+            subject: true,
+            chapter: true,
+            answeredBy: { select: { name: true, role: true } },
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 20,
+        })
         : [],
       prisma.quiz.findMany({
         where: {
@@ -172,10 +190,10 @@ export default async function LearnerDashboardPage({
           },
           attempts: learner.id
             ? {
-                where: { learnerId: learner.id },
-                orderBy: { completedAt: 'desc' },
-                take: 1,
-              }
+              where: { learnerId: learner.id },
+              orderBy: { completedAt: 'desc' },
+              take: 1,
+            }
             : false,
         },
         take: 15,
@@ -194,6 +212,17 @@ export default async function LearnerDashboardPage({
           },
         },
         take: 25,
+      }),
+      prisma.learningVideo.findMany({
+        where: {
+          classNumber: activeClassLevel,
+          isApproved: true,
+          OR: [
+            { isPyq: true },
+            { chapterId: null, mappingStatus: 'SUPPLEMENTARY' },
+          ],
+        },
+        orderBy: [{ examYear: 'desc' }, { order: 'asc' }],
       }),
     ]);
 
@@ -242,11 +271,11 @@ export default async function LearnerDashboardPage({
     const attemptsList = Array.isArray(q.attempts) ? q.attempts : [];
     const lastAttempt = attemptsList[0]
       ? {
-          score: attemptsList[0].score,
-          maxScore: attemptsList[0].maxScore,
-          accuracyPercentage: attemptsList[0].accuracyPercentage,
-          completedAt: attemptsList[0].completedAt.toISOString(),
-        }
+        score: attemptsList[0].score,
+        maxScore: attemptsList[0].maxScore,
+        accuracyPercentage: attemptsList[0].accuracyPercentage,
+        completedAt: attemptsList[0].completedAt.toISOString(),
+      }
       : null;
 
     return {
@@ -266,8 +295,9 @@ export default async function LearnerDashboardPage({
   const progressMap: Record<string, number> = {};
   const completedVideoIds: string[] = [];
   videoProgress.forEach((vp) => {
-    if (vp.completed && vp.videoId) {
+    if ((vp.completed || vp.progressPercentage >= 85) && vp.videoId) {
       completedVideoIds.push(vp.videoId);
+      if (vp.video?.youtubeVideoId) completedVideoIds.push(vp.video.youtubeVideoId);
     }
     const subjName = vp.video?.chapter?.subject?.name;
     if (subjName) {
@@ -278,23 +308,48 @@ export default async function LearnerDashboardPage({
     }
   });
 
+  const pyqVideosBySubject: Record<string, any[]> = {};
+  const overviewVideosBySubject: Record<string, any[]> = {};
+  for (const v of pyqAndOverviewVideos) {
+    if (!v.subjectId) continue;
+    if (v.isPyq) {
+      if (!pyqVideosBySubject[v.subjectId]) pyqVideosBySubject[v.subjectId] = [];
+      pyqVideosBySubject[v.subjectId].push(v);
+    } else if (v.chapterId === null && v.mappingStatus === 'SUPPLEMENTARY') {
+      if (!overviewVideosBySubject[v.subjectId]) overviewVideosBySubject[v.subjectId] = [];
+      overviewVideosBySubject[v.subjectId].push(v);
+    }
+  }
+
   const mostRecentVP = videoProgress[0];
   const recentLecture = mostRecentVP?.video
     ? {
-        id: mostRecentVP.video.id,
-        youtubeVideoId: mostRecentVP.video.youtubeVideoId,
-        title: mostRecentVP.video.title,
-        duration: mostRecentVP.video.duration || '15m',
-        durationSeconds: mostRecentVP.video.durationSeconds || 900,
-        thumbnailUrl: mostRecentVP.video.thumbnailUrl,
-        chapterId: mostRecentVP.video.chapterId,
-        chapterTitle: mostRecentVP.video.chapter?.title,
-        chapterNumber: mostRecentVP.video.chapter?.chapterNumber || 1,
-        subjectName: mostRecentVP.video.chapter?.subject?.name || 'Mathematics',
-        progressPercentage: Math.round(mostRecentVP.progressPercentage || 0),
-        completed: mostRecentVP.completed,
-      }
+      id: mostRecentVP.video.id,
+      youtubeVideoId: mostRecentVP.video.youtubeVideoId,
+      title: mostRecentVP.video.title,
+      duration: mostRecentVP.video.duration || '15m',
+      durationSeconds: mostRecentVP.video.durationSeconds || 900,
+      thumbnailUrl: mostRecentVP.video.thumbnailUrl,
+      chapterId: mostRecentVP.video.chapterId,
+      chapterTitle: mostRecentVP.video.chapter?.title,
+      chapterNumber: mostRecentVP.video.chapter?.chapterNumber || 1,
+      subjectName: mostRecentVP.video.chapter?.subject?.name || 'Mathematics',
+      progressPercentage: Math.round(mostRecentVP.progressPercentage || 0),
+      completed: mostRecentVP.completed,
+    }
     : null;
+
+  let selectedOptionalCodes: string[] = [];
+  try {
+    const parsed = JSON.parse(learner.selectedOptionalSubjectsJson || '[]');
+    if (Array.isArray(parsed)) selectedOptionalCodes = parsed.map(String);
+  } catch { }
+  if (learner.hindiCourseVariant) selectedOptionalCodes.push(learner.hindiCourseVariant);
+
+  const visibleClassSubjects = filterVisibleSubjects(classData?.subjects || [], {
+    selectedOptionalCodes,
+    includeAllOptionals: false,
+  });
 
   return (
     <LearnerDashboardClient
@@ -308,7 +363,7 @@ export default async function LearnerDashboardPage({
         streakDays: learner.streakDays || 1,
         classLevel: activeClassLevel,
       }}
-      subjects={classData?.subjects || []}
+      subjects={visibleClassSubjects}
       recentVideo={mostRecentVP?.video}
       recentLecture={recentLecture}
       recentLesson={recentLesson}
@@ -319,7 +374,10 @@ export default async function LearnerDashboardPage({
       upcomingSessions={upcomingSessions}
       doubts={formattedDoubts}
       quizzes={formattedQuizzes}
+      pyqVideosBySubject={pyqVideosBySubject}
+      overviewVideosBySubject={overviewVideosBySubject}
       initialShowSelection={welcome === 'true' || chooseClass === 'true'}
+      initialSection={section}
     />
   );
 }

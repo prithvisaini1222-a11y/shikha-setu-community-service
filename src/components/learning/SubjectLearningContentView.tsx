@@ -1,6 +1,10 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
+import Link from 'next/link';
+import { UnifiedYouTubePlayer } from './UnifiedYouTubePlayer';
+import { buildAskSetuHref, saveActiveLearningContext } from '@/lib/ai/active-context';
+import { getSubjectUniqueVerifiedVideoIds } from '@/lib/learning/video-counts';
 import {
   ArrowLeft,
   BookOpen,
@@ -14,8 +18,17 @@ import {
   Sparkles,
   X,
   Award,
+  MessageCircle,
+  FileText,
 } from 'lucide-react';
 import { trackVideoProgressAction } from '@/actions/learning';
+import {
+  isSolutionLecture,
+  isVerifiedCurrentLecture,
+  isSupplementaryCurrentVideo,
+  isPreviousEditionItem,
+  getCanonicalSubjectSlug,
+} from '@/lib/learning/video-filters';
 
 export interface LectureItem {
   id: string;
@@ -31,6 +44,12 @@ export interface LectureItem {
   lectureType?: string;
   mappingStatus?: string;
   syllabusStatus?: string;
+  isPyq?: boolean;
+  examYear?: number | null;
+  setNumber?: string | null;
+  mathVariant?: string | null;
+  courseVariant?: string | null;
+  pyqSyllabusStatus?: string | null;
 }
 
 export interface ChapterItem {
@@ -55,6 +74,8 @@ export interface SubjectLearningContentProps {
   progressPercentage?: number;
   recentLecture?: LectureItem | null;
   completedVideoIds?: string[];
+  pyqVideos?: LectureItem[];
+  subjectOverviewVideos?: LectureItem[];
   onBackToSubjects?: () => void;
 }
 
@@ -67,6 +88,8 @@ export function SubjectLearningContentView({
   progressPercentage = 0,
   recentLecture,
   completedVideoIds = [],
+  pyqVideos = [],
+  subjectOverviewVideos = [],
   onBackToSubjects,
 }: SubjectLearningContentProps) {
   const [expandedChapterId, setExpandedChapterId] = useState<string | null>(
@@ -74,7 +97,22 @@ export function SubjectLearningContentView({
   );
   const [activeVideo, setActiveVideo] = useState<LectureItem | null>(null);
   const [completedIds, setCompletedIds] = useState<string[]>(completedVideoIds);
-  const [chapterCategoryFilter, setChapterCategoryFilter] = useState<Record<string, string>>({});
+  const [chapterSectionTab, setChapterSectionTab] = useState<Record<string, 'lectures' | 'solutions' | 'supplementary'>>({});
+  const [pyqYearFilter, setPyqYearFilter] = useState<string>('ALL');
+  const [pyqVariantFilter, setPyqVariantFilter] = useState<string>('ALL');
+  const playerDockRef = useRef<HTMLDivElement | null>(null);
+
+  const canonicalSlug = getCanonicalSubjectSlug({ code: subjectCode, name: subjectName });
+
+  useEffect(() => {
+    const fallbackChapter = chapters.find((c) => c.id === expandedChapterId) || chapters[0];
+    saveActiveLearningContext({
+      chapterId: fallbackChapter?.id,
+      videoId: activeVideo?.id,
+      mode: activeVideo ? 'CURRENT_LECTURE' : 'ENTIRE_CHAPTER',
+      backUrl: `/learn/${currentClass}/${canonicalSlug}`,
+    });
+  }, [chapters, expandedChapterId, activeVideo, currentClass, canonicalSlug]);
 
   const toggleChapter = (id: string) => {
     setExpandedChapterId((prev) => (prev === id ? null : id));
@@ -82,6 +120,9 @@ export function SubjectLearningContentView({
 
   const handleWatchLecture = (lecture: LectureItem) => {
     setActiveVideo(lecture);
+    setTimeout(() => {
+      playerDockRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }, 60);
   };
 
   const handleMarkComplete = async (videoId: string) => {
@@ -134,7 +175,7 @@ export function SubjectLearningContentView({
 
           <div className="flex items-center gap-2">
             <span className="text-xs font-semibold text-[#4E5C53]">
-              Class {currentClass} • {chapters.length} Chapters
+              Class {currentClass} • {chapters.length} Chapters • {getSubjectUniqueVerifiedVideoIds({ id: subjectCode, name: subjectName, code: subjectCode, chapters }).size} Videos
             </span>
           </div>
         </div>
@@ -183,6 +224,21 @@ export function SubjectLearningContentView({
                 />
               </div>
             </div>
+
+            {/* Ask Setu for Subject Link */}
+            <div className="pt-2">
+              <Link
+                href={buildAskSetuHref({
+                  chapterId: (chapters.find((c) => c.id === expandedChapterId) || chapters[0])?.id,
+                  mode: 'ENTIRE_CHAPTER',
+                  backUrl: `/learn/${currentClass}/${canonicalSlug}`,
+                })}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#2E7D32] hover:bg-[#25663f] text-white text-xs font-bold transition-all shadow-xs active:scale-95"
+              >
+                <MessageCircle className="w-4 h-4" />
+                <span>Ask Setu for {subjectName}</span>
+              </Link>
+            </div>
           </div>
         </div>
 
@@ -217,85 +273,155 @@ export function SubjectLearningContentView({
           </div>
         )}
 
-        {/* Chapters & Lectures Section (Requirements 7, 8, 9) */}
+        {/* Unified In-Page Video Player Dock (Loads & switches any clicked lecture directly inside the page) */}
+        <div ref={playerDockRef}>
+          {activeVideo && (
+            <div className="rounded-3xl bg-white border border-[#C8E6C9] shadow-sm overflow-hidden animate-fade-in">
+              <div className="px-5 py-3.5 border-b border-[#E2E8E0] bg-[#FAFBF9] flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <span className="text-[11px] font-bold text-[#2E7D32] uppercase tracking-wider block">
+                    Now Playing • {subjectName} • Class {currentClass}
+                    {activeVideo.isPyq ? ` • CBSE PYQ ${activeVideo.examYear || ''}` : ''}
+                  </span>
+                  <h3 className="text-sm sm:text-base font-bold text-[#18261E] truncate">
+                    {activeVideo.title}
+                  </h3>
+                </div>
+                <button
+                  onClick={() => setActiveVideo(null)}
+                  className="p-1.5 rounded-lg text-[#4E5C53] hover:bg-[#E8F5E9] hover:text-[#18261E] transition-colors cursor-pointer"
+                  type="button"
+                  aria-label="Close player"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <UnifiedYouTubePlayer
+                videoId={activeVideo.id || activeVideo.youtubeVideoId}
+                youtubeIdOrUrl={activeVideo.youtubeVideoId}
+                title={activeVideo.title}
+                duration={activeVideo.duration}
+                autoPlay={true}
+                onProgress={(ev) => {
+                  if (ev.completed) {
+                    setCompletedIds((prev) => Array.from(new Set([...prev, ev.videoId, ev.youtubeVideoId])));
+                  }
+                  trackVideoProgressAction({
+                    videoId: ev.videoId,
+                    progressPercentage: ev.progressPercentage,
+                    watchTimeSeconds: ev.watchTimeSeconds,
+                    lastPositionSeconds: ev.lastPositionSeconds,
+                    completed: ev.completed,
+                  }).catch(() => {});
+                }}
+              />
+              <div className="px-5 py-3 bg-white border-t border-[#E2E8E0] flex flex-wrap items-center justify-between gap-3 text-xs">
+                <span className="text-[#4E5C53]">
+                  Source: <strong className="text-[#18261E]">{activeVideo.source || 'Magnet Brains'}</strong>
+                  {activeVideo.duration ? ` • ${activeVideo.duration}` : ''}
+                </span>
+                <div className="flex items-center gap-2">
+                  <Link
+                    href={buildAskSetuHref({
+                      chapterId: expandedChapterId || chapters[0]?.id,
+                      videoId: activeVideo.id,
+                      mode: 'CURRENT_LECTURE',
+                      backUrl: `/learn/${currentClass}/${canonicalSlug}`,
+                    })}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#C8E6C9] bg-[#EBF5EE] hover:bg-[#d6ecde] text-[#2E7D4E] text-xs font-bold transition-colors"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    <span>Ask Doubt</span>
+                  </Link>
+                  <button
+                    onClick={() => handleMarkComplete(activeVideo.id || activeVideo.youtubeVideoId)}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                      completedIds.includes(activeVideo.id) || completedIds.includes(activeVideo.youtubeVideoId)
+                        ? 'bg-[#E8F5E9] text-[#2E7D32] border border-[#C8E6C9]'
+                        : 'bg-[#2E7D32] hover:bg-[#256629] text-white'
+                    }`}
+                    type="button"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>
+                      {completedIds.includes(activeVideo.id) || completedIds.includes(activeVideo.youtubeVideoId)
+                        ? 'Completed'
+                        : 'Mark as Completed'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Chapters & Lectures Section */}
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xl sm:text-2xl font-extrabold text-[#18261E] tracking-tight">
-              Chapters & Lectures
-            </h2>
-            <span className="text-xs text-[#4E5C53] font-medium">
-              Click any chapter to view all Magnet Brains lectures
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-xl sm:text-2xl font-extrabold text-[#18261E] tracking-tight">
+                Chapters & Lectures
+              </h2>
+              <p className="text-xs text-[#4E5C53] mt-0.5">
+                Strict NCERT 2026–27 verified lessons per chapter. Select any lecture to play immediately in-page.
+              </p>
+            </div>
+            {subjectOverviewVideos.length > 0 && (
+              <button
+                type="button"
+                onClick={() => handleWatchLecture(subjectOverviewVideos[0])}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-[#E2E8E0] text-xs font-bold text-[#2E7D32] hover:border-[#2E7D32] transition-colors cursor-pointer"
+              >
+                <Play className="w-3.5 h-3.5" />
+                <span>Book Overview & Strategy</span>
+              </button>
+            )}
           </div>
 
           <div className="space-y-3">
-            {chapters.map((chapter) => {
-              const isExpanded = expandedChapterId === chapter.id;
+            {chapters
+              .filter((ch) => ch.syllabusStatus !== 'PREVIOUS_EDITION')
+              .map((chapter) => {
+                const isExpanded = expandedChapterId === chapter.id;
 
-              // Aggregate all lectures from chapter.videos and chapter.topics.videos and chapter.lessons
-              const rawVideos: any[] = [
-                ...(chapter.videos || []),
-                ...(chapter.topics?.flatMap((t: any) => t.videos || []) || []),
-              ];
+                const rawVideos: any[] = [
+                  ...(chapter.videos || []),
+                  ...(chapter.topics?.flatMap((t: any) => t.videos || []) || []),
+                ];
 
-              // Deduplicate by youtubeVideoId
-              const seenIds = new Set<string>();
-              const lectures: LectureItem[] = [];
+                const seenIds = new Set<string>();
+                const allChapterVideos: LectureItem[] = [];
 
-              rawVideos.forEach((v, idx) => {
-                if (v && v.youtubeVideoId && !seenIds.has(v.youtubeVideoId)) {
-                  seenIds.add(v.youtubeVideoId);
-                  lectures.push({
-                    id: v.id || `vid-${idx}`,
-                    youtubeVideoId: v.youtubeVideoId,
-                    youtubeUrl: v.youtubeUrl || `https://www.youtube.com/watch?v=${v.youtubeVideoId}`,
-                    title: v.title,
-                    duration: v.duration || '15m',
-                    durationSeconds: v.durationSeconds || 900,
-                    thumbnailUrl: v.thumbnailUrl || `https://i.ytimg.com/vi/${v.youtubeVideoId}/hqdefault.jpg`,
-                    source: v.source || 'Magnet Brains',
-                    lessonNumber: idx + 1,
-                    completed: completedIds.includes(v.youtubeVideoId),
-                    lectureType: v.lectureType || 'Topic Explanation',
-                    mappingStatus: v.mappingStatus || 'VERIFIED',
-                    syllabusStatus: v.syllabusStatus || chapter.syllabusStatus || 'CURRENT_2026_27',
-                  });
-                }
-              });
-
-              // If chapter has lessons with videoUrl, also incorporate them
-              if (chapter.lessons && chapter.lessons.length > 0) {
-                chapter.lessons.forEach((l, lIdx) => {
-                  let vidId = '';
-                  if (l.videoUrl) {
-                    const match = l.videoUrl.match(/(?:embed\/|v=|vi\/|youtu\.be\/|\/v\/)([a-zA-Z0-9_-]{11})/);
-                    if (match && match[1]) vidId = match[1];
-                  }
-                  if (vidId && !seenIds.has(vidId)) {
-                    seenIds.add(vidId);
-                    lectures.push({
-                      id: l.id || `les-${lIdx}`,
-                      youtubeVideoId: vidId,
-                      youtubeUrl: l.videoUrl,
-                      title: l.title,
-                      duration: `${l.durationMinutes || 15}m`,
-                      durationSeconds: (l.durationMinutes || 15) * 60,
-                      thumbnailUrl: `https://i.ytimg.com/vi/${vidId}/hqdefault.jpg`,
-                      source: l.videoSource || 'Magnet Brains',
-                      lessonNumber: l.lessonNumber || lectures.length + 1,
-                      completed: completedIds.includes(vidId),
-                      lectureType: l.lectureType || 'Topic Explanation',
-                      mappingStatus: l.mappingStatus || 'VERIFIED',
-                      syllabusStatus: chapter.syllabusStatus || 'CURRENT_2026_27',
+                rawVideos.forEach((v, idx) => {
+                  if (v && v.youtubeVideoId && !seenIds.has(v.youtubeVideoId) && !isPreviousEditionItem(v)) {
+                    seenIds.add(v.youtubeVideoId);
+                    allChapterVideos.push({
+                      id: v.id || `vid-${idx}`,
+                      youtubeVideoId: v.youtubeVideoId,
+                      youtubeUrl: v.youtubeUrl || `https://www.youtube.com/watch?v=${v.youtubeVideoId}`,
+                      title: v.title,
+                      duration: v.duration || '15m',
+                      durationSeconds: v.durationSeconds || 900,
+                      thumbnailUrl: v.thumbnailUrl || `https://i.ytimg.com/vi/${v.youtubeVideoId}/hqdefault.jpg`,
+                      source: v.source || 'Magnet Brains',
+                      lessonNumber: idx + 1,
+                      completed: completedIds.includes(v.youtubeVideoId),
+                      lectureType: v.lectureType || 'Lecture',
+                      mappingStatus: v.mappingStatus || 'VERIFIED',
+                      syllabusStatus: v.syllabusStatus || chapter.syllabusStatus || 'CURRENT_2026_27',
                     });
                   }
                 });
-              }
 
-              const totalLecturesCount = lectures.length;
-              const completedCount = lectures.filter((l) => completedIds.includes(l.youtubeVideoId)).length;
-              const chapterProgressPct =
-                totalLecturesCount > 0 ? Math.round((completedCount / totalLecturesCount) * 100) : 0;
+                const verifiedAll = allChapterVideos.filter(isVerifiedCurrentLecture);
+                const mainLectures = verifiedAll.filter((v) => !isSolutionLecture(v));
+                const solutionsAndNotes = verifiedAll.filter((v) => isSolutionLecture(v));
+                const supplementaryItems = allChapterVideos.filter(isSupplementaryCurrentVideo);
+
+                const totalLecturesCount = verifiedAll.length;
+                const completedCount = verifiedAll.filter((l) => completedIds.includes(l.youtubeVideoId)).length;
+                const chapterProgressPct =
+                  totalLecturesCount > 0 ? Math.round((completedCount / totalLecturesCount) * 100) : 0;
 
               return (
                 <div
@@ -303,12 +429,12 @@ export function SubjectLearningContentView({
                   className="rounded-2xl bg-white border border-[#E2E8E0] shadow-xs overflow-hidden transition-all hover:border-[#2E7D32]/40"
                 >
                   {/* Chapter Header Bar */}
-                  <button
-                    onClick={() => toggleChapter(chapter.id)}
-                    className="w-full p-5 sm:p-6 text-left flex items-start sm:items-center justify-between gap-4 cursor-pointer"
-                    type="button"
-                  >
-                    <div className="flex items-start sm:items-center gap-4 flex-1">
+                  <div className="w-full p-5 sm:p-6 text-left flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <button
+                      onClick={() => toggleChapter(chapter.id)}
+                      className="flex items-start sm:items-center gap-4 flex-1 text-left cursor-pointer"
+                      type="button"
+                    >
                       <div className="w-10 h-10 rounded-xl bg-[#E8F5E9] text-[#2E7D32] flex items-center justify-center font-bold text-sm shrink-0">
                         {chapter.chapterNumber}
                       </div>
@@ -340,168 +466,123 @@ export function SubjectLearningContentView({
                           </span>
                         </div>
                       </div>
-                    </div>
+                    </button>
 
-                    <div className="shrink-0 flex items-center gap-2 text-xs font-bold text-[#2E7D32]">
-                      <span className="hidden sm:inline">
-                        {isExpanded ? 'Hide Lectures' : 'Show Lectures'}
-                      </span>
-                      {isExpanded ? (
-                        <ChevronUp className="w-5 h-5 text-[#4E5C53]" />
-                      ) : (
-                        <ChevronDown className="w-5 h-5 text-[#4E5C53]" />
-                      )}
+                    <div className="shrink-0 flex items-center gap-2 self-end sm:self-center">
+                      <Link
+                        href={`/learn/${currentClass}/${canonicalSlug}/${chapter.id}`}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#E8F5E9] hover:bg-[#2E7D32] text-[#2E7D32] hover:text-white font-bold text-xs transition-colors shrink-0"
+                      >
+                        <BookOpen className="w-3.5 h-3.5" />
+                        <span>Chapter Workspace</span>
+                      </Link>
+                      <button
+                        onClick={() => toggleChapter(chapter.id)}
+                        className="flex items-center gap-1 text-xs font-bold text-[#2E7D32] cursor-pointer p-1"
+                        type="button"
+                      >
+                        <span className="hidden sm:inline">
+                          {isExpanded ? 'Hide Lectures' : 'Show Lectures'}
+                        </span>
+                        {isExpanded ? (
+                          <ChevronUp className="w-5 h-5 text-[#4E5C53]" />
+                        ) : (
+                          <ChevronDown className="w-5 h-5 text-[#4E5C53]" />
+                        )}
+                      </button>
                     </div>
-                  </button>
+                  </div>
 
-                  {/* Expanded Lecture List (Requirement 8 & 9) */}
+                  {/* Clean Two-Section Chapter View: A. Lectures & B. NCERT Solutions & Notes */}
                   {isExpanded && (() => {
-                    const getCat = (l: LectureItem) => {
-                      const type = (l.lectureType || '').toLowerCase();
-                      const title = (l.title || '').toLowerCase();
-                      if (l.syllabusStatus === 'PREVIOUS_EDITION' || l.mappingStatus === 'OUTDATED') return 'SUPPLEMENTARY';
-                      if (type.includes('one-shot') || type.includes('revision') || title.includes('one shot') || title.includes('revision')) return 'REVISION';
-                      if (type.includes('ncert') || type.includes('exercise') || title.includes('ncert') || title.includes('exercise') || title.includes('solutions')) return 'NCERT_SOLUTIONS';
-                      if (type.includes('mcq') || type.includes('practice') || type.includes('question') || type.includes('pyq') || title.includes('mcq') || title.includes('question')) return 'PRACTICE';
-                      return 'MAIN_LESSONS';
-                    };
-
-                    const currentCat = chapterCategoryFilter[chapter.id] || 'ALL';
-                    const counts = {
-                      ALL: lectures.length,
-                      MAIN_LESSONS: lectures.filter(l => getCat(l) === 'MAIN_LESSONS').length,
-                      NCERT_SOLUTIONS: lectures.filter(l => getCat(l) === 'NCERT_SOLUTIONS').length,
-                      PRACTICE: lectures.filter(l => getCat(l) === 'PRACTICE').length,
-                      REVISION: lectures.filter(l => getCat(l) === 'REVISION').length,
-                      SUPPLEMENTARY: lectures.filter(l => getCat(l) === 'SUPPLEMENTARY').length,
-                    };
-
-                    const filteredLectures = currentCat === 'ALL'
-                      ? lectures
-                      : lectures.filter(l => getCat(l) === currentCat);
+                    const activeSec = chapterSectionTab[chapter.id] || 'lectures';
+                    const displayedItems =
+                      activeSec === 'lectures'
+                        ? mainLectures
+                        : activeSec === 'solutions'
+                          ? solutionsAndNotes
+                          : supplementaryItems;
 
                     return (
                       <div className="border-t border-[#E2E8E0] bg-[#FAFBF9] p-5 sm:p-6 space-y-4 animate-fade-in">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-bold uppercase tracking-wider text-[#4E5C53]">
-                            Available Magnet Brains Lectures
-                          </span>
-                          <span className="text-[11px] font-semibold text-[#2E7D32]">
-                            {completedCount} of {totalLecturesCount} Completed
-                          </span>
-                        </div>
-
-                        {/* Category Filter Pills */}
-                        {lectures.length > 0 && (
-                          <div className="flex flex-wrap items-center gap-1.5 pb-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => setChapterCategoryFilter(prev => ({ ...prev, [chapter.id]: 'ALL' }))}
-                              className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
-                                currentCat === 'ALL'
+                              onClick={() => setChapterSectionTab((prev) => ({ ...prev, [chapter.id]: 'lectures' }))}
+                              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                                activeSec === 'lectures'
                                   ? 'bg-[#2E7D32] text-white shadow-2xs'
                                   : 'bg-white text-[#4E5C53] hover:text-[#18261E] border border-[#E2E8E0]'
                               }`}
                             >
-                              All ({counts.ALL})
+                              Lectures ({mainLectures.length})
                             </button>
-                            {counts.MAIN_LESSONS > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setChapterSectionTab((prev) => ({ ...prev, [chapter.id]: 'solutions' }))}
+                              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                                activeSec === 'solutions'
+                                  ? 'bg-[#2E7D32] text-white shadow-2xs'
+                                  : 'bg-white text-[#4E5C53] hover:text-[#18261E] border border-[#E2E8E0]'
+                              }`}
+                            >
+                              NCERT Solutions & Notes ({solutionsAndNotes.length})
+                            </button>
+                            {supplementaryItems.length > 0 && (
                               <button
                                 type="button"
-                                onClick={() => setChapterCategoryFilter(prev => ({ ...prev, [chapter.id]: 'MAIN_LESSONS' }))}
-                                className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
-                                  currentCat === 'MAIN_LESSONS'
-                                    ? 'bg-[#2E7D32] text-white shadow-2xs'
-                                    : 'bg-white text-[#4E5C53] hover:text-[#18261E] border border-[#E2E8E0]'
+                                onClick={() => setChapterSectionTab((prev) => ({ ...prev, [chapter.id]: 'supplementary' }))}
+                                className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold transition-all cursor-pointer ${
+                                  activeSec === 'supplementary'
+                                    ? 'bg-[#18261E] text-white'
+                                    : 'bg-white text-[#4E5C53] hover:text-[#18261E] border border-dashed border-[#CBD5E1]'
                                 }`}
                               >
-                                Main Lessons ({counts.MAIN_LESSONS})
-                              </button>
-                            )}
-                            {counts.NCERT_SOLUTIONS > 0 && (
-                              <button
-                                type="button"
-                                onClick={() => setChapterCategoryFilter(prev => ({ ...prev, [chapter.id]: 'NCERT_SOLUTIONS' }))}
-                                className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
-                                  currentCat === 'NCERT_SOLUTIONS'
-                                    ? 'bg-[#2E7D32] text-white shadow-2xs'
-                                    : 'bg-white text-[#4E5C53] hover:text-[#18261E] border border-[#E2E8E0]'
-                                }`}
-                              >
-                                NCERT Solutions ({counts.NCERT_SOLUTIONS})
-                              </button>
-                            )}
-                            {counts.PRACTICE > 0 && (
-                              <button
-                                type="button"
-                                onClick={() => setChapterCategoryFilter(prev => ({ ...prev, [chapter.id]: 'PRACTICE' }))}
-                                className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
-                                  currentCat === 'PRACTICE'
-                                    ? 'bg-[#2E7D32] text-white shadow-2xs'
-                                    : 'bg-white text-[#4E5C53] hover:text-[#18261E] border border-[#E2E8E0]'
-                                }`}
-                              >
-                                Practice & MCQs ({counts.PRACTICE})
-                              </button>
-                            )}
-                            {counts.REVISION > 0 && (
-                              <button
-                                type="button"
-                                onClick={() => setChapterCategoryFilter(prev => ({ ...prev, [chapter.id]: 'REVISION' }))}
-                                className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
-                                  currentCat === 'REVISION'
-                                    ? 'bg-[#2E7D32] text-white shadow-2xs'
-                                    : 'bg-white text-[#4E5C53] hover:text-[#18261E] border border-[#E2E8E0]'
-                                }`}
-                              >
-                                Revision ({counts.REVISION})
-                              </button>
-                            )}
-                            {counts.SUPPLEMENTARY > 0 && (
-                              <button
-                                type="button"
-                                onClick={() => setChapterCategoryFilter(prev => ({ ...prev, [chapter.id]: 'SUPPLEMENTARY' }))}
-                                className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
-                                  currentCat === 'SUPPLEMENTARY'
-                                    ? 'bg-[#D97706] text-white shadow-2xs'
-                                    : 'bg-white text-[#D97706] hover:bg-[#FEF3C7] border border-[#FDE68A]'
-                                }`}
-                              >
-                                Previous Edition ({counts.SUPPLEMENTARY})
+                                Optional Revision / MCQ ({supplementaryItems.length})
                               </button>
                             )}
                           </div>
-                        )}
+                          <span className="text-[11px] font-semibold text-[#2E7D32]">
+                            {completedCount} of {totalLecturesCount} Verified Watched
+                          </span>
+                        </div>
 
-                        {lectures.length === 0 ? (
+                        {totalLecturesCount === 0 ? (
                           <div className="p-8 text-center bg-white rounded-2xl border border-[#E2E8E0] space-y-2">
                             <div className="w-10 h-10 rounded-xl bg-[#F4F7F4] text-[#4E5C53] flex items-center justify-center mx-auto">
                               <BookOpen className="w-5 h-5 text-[#2E7D32]" />
                             </div>
-                            <h4 className="text-sm font-bold text-[#18261E]">No lectures available yet for this chapter</h4>
+                            <h4 className="text-sm font-bold text-[#18261E]">
+                              No verified lecture available for this chapter yet.
+                            </h4>
                             <p className="text-xs text-[#4E5C53] max-w-md mx-auto">
-                              This chapter is part of the official CBSE/NCERT 2026–27 syllabus. Verified video lectures for this chapter are currently in production and will be displayed as soon as they are approved.
+                              This chapter follows the official CBSE/NCERT 2026–27 textbook syllabus. Unverified or unrelated videos are never shown here.
                             </p>
                           </div>
-                        ) : filteredLectures.length === 0 ? (
-                          <div className="p-6 text-center text-xs text-[#4E5C53] bg-white rounded-xl border border-[#E2E8E0]">
-                            No lectures found in the selected category. Please select "All" to view all available lectures.
+                        ) : displayedItems.length === 0 ? (
+                          <div className="p-5 text-center text-xs text-[#4E5C53] bg-white rounded-xl border border-[#E2E8E0]">
+                            No videos in this section. Select another section above to view available verified content.
                           </div>
                         ) : (
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                            {filteredLectures.map((lecture, lIdx) => {
+                            {displayedItems.map((lecture, lIdx) => {
                               const isDone = completedIds.includes(lecture.youtubeVideoId);
+                              const isActiveCard = activeVideo?.youtubeVideoId === lecture.youtubeVideoId;
 
                               return (
-                                <div
+                                <button
+                                  type="button"
+                                  onClick={() => handleWatchLecture(lecture)}
                                   key={lecture.id || lIdx}
-                                  className={`rounded-xl border p-3.5 bg-white flex items-center justify-between gap-3 transition-all hover:shadow-xs ${
-                                    isDone
-                                      ? 'border-[#C8E6C9] bg-[#F4FBF5]'
-                                      : 'border-[#E2E8E0] hover:border-[#2E7D32]'
+                                  className={`card-interactive w-full text-left rounded-xl border p-3.5 bg-white flex items-center justify-between gap-3 cursor-pointer ${
+                                    isActiveCard
+                                      ? 'border-[#2E7D32] ring-2 ring-[#2E7D32]/20 bg-[#F4FBF5]'
+                                      : isDone
+                                        ? 'border-[#C8E6C9] bg-[#F8FDF9]'
+                                        : 'border-[#E2E8E0] hover:border-[#2E7D32]'
                                   }`}
                                 >
-                                  {/* Thumbnail & Info */}
                                   <div className="flex items-center gap-3 min-w-0 flex-1">
                                     <div className="relative w-20 h-14 rounded-lg overflow-hidden bg-slate-900 shrink-0">
                                       <img
@@ -521,17 +602,12 @@ export function SubjectLearningContentView({
 
                                     <div className="min-w-0 flex-1 space-y-1">
                                       <div className="flex items-center gap-2">
-                                        <span className="text-[10px] font-bold text-[#2E7D32] uppercase tracking-wider block">
-                                          Lesson {String(lecture.lessonNumber || lIdx + 1).padStart(2, '0')}
+                                        <span className="text-[10px] font-bold text-[#2E7D32] uppercase tracking-wider">
+                                          {activeSec === 'solutions' ? 'NCERT' : 'Lesson'} {String(lIdx + 1).padStart(2, '0')}
                                         </span>
                                         {lecture.lectureType && (
                                           <span className="text-[9px] font-bold bg-[#E8F5E9] text-[#2E7D32] px-1.5 py-0.2 rounded border border-[#C8E6C9]">
                                             {lecture.lectureType}
-                                          </span>
-                                        )}
-                                        {(lecture.syllabusStatus === 'PREVIOUS_EDITION' || lecture.mappingStatus === 'OUTDATED') && (
-                                          <span className="text-[9px] font-bold bg-[#FEF3C7] text-[#D97706] px-1.5 py-0.2 rounded border border-[#FDE68A]">
-                                            Previous Edition
                                           </span>
                                         )}
                                       </div>
@@ -544,28 +620,22 @@ export function SubjectLearningContentView({
                                     </div>
                                   </div>
 
-                                  {/* Watch & Status Button */}
                                   <div className="shrink-0 flex items-center gap-2">
                                     {isDone && (
-                                      <span className="text-[#2E7D32]" title="Completed">
-                                        <CheckCircle2 className="w-5 h-5" />
-                                      </span>
+                                      <CheckCircle2 className="w-4 h-4 text-[#2E7D32]" />
                                     )}
-
-                                    <button
-                                      onClick={() => handleWatchLecture(lecture)}
-                                      className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
-                                        isDone
-                                          ? 'bg-[#E8F5E9] text-[#2E7D32] hover:bg-[#C8E6C9]'
-                                          : 'bg-[#2E7D32] hover:bg-[#256629] text-white shadow-2xs active:scale-95'
+                                    <span
+                                      className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 ${
+                                        isActiveCard
+                                          ? 'bg-[#18261E] text-white'
+                                          : 'bg-[#2E7D32] text-white'
                                       }`}
-                                      type="button"
                                     >
                                       <Play className="w-3 h-3 fill-current" />
-                                      <span>Watch</span>
-                                    </button>
+                                      <span>{isActiveCard ? 'Playing' : 'Watch'}</span>
+                                    </span>
                                   </div>
-                                </div>
+                                </button>
                               );
                             })}
                           </div>
@@ -578,78 +648,108 @@ export function SubjectLearningContentView({
             })}
           </div>
         </div>
-      </div>
 
-      {/* Video Player Modal */}
-      {activeVideo && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-fade-in">
-          <div className="relative w-full max-w-4xl rounded-2xl bg-white border border-[#E2E8E0] shadow-2xl overflow-hidden space-y-4 p-4 sm:p-6">
-            {/* Modal Header */}
-            <div className="flex items-center justify-between pb-2 border-b border-[#E2E8E0]">
-              <div>
-                <span className="text-[11px] font-bold text-[#2E7D32] uppercase tracking-wider">
-                  {subjectName} • Class {currentClass} • Lesson {activeVideo.lessonNumber || 1}
-                </span>
-                <h3 className="text-base sm:text-lg font-bold text-[#18261E] line-clamp-1">
-                  {activeVideo.title}
-                </h3>
-              </div>
-              <button
-                onClick={() => setActiveVideo(null)}
-                className="p-1.5 rounded-lg text-[#4E5C53] hover:bg-[#F4F7F4] transition-colors"
-                type="button"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+        {/* Dedicated Previous Year Questions (PYQs) Section for Class 10 */}
+        {currentClass === 10 && pyqVideos.length > 0 && (() => {
+          const pyqYears = Array.from(
+            new Set(pyqVideos.map((p) => p.examYear).filter((y): y is number => Boolean(y)))
+          ).sort((a, b) => b - a);
+          const hasMathVariants = pyqVideos.some((p) => p.mathVariant && p.mathVariant !== 'Combined');
+          const filteredPyqs = pyqVideos.filter((p) => {
+            if (pyqYearFilter !== 'ALL' && String(p.examYear || '') !== pyqYearFilter) return false;
+            if (pyqVariantFilter !== 'ALL' && p.mathVariant !== pyqVariantFilter) return false;
+            return true;
+          });
 
-            {/* Embedded Responsive YouTube Player */}
-            <div className="relative w-full aspect-video rounded-xl overflow-hidden bg-black shadow-inner">
-              <iframe
-                src={`https://www.youtube-nocookie.com/embed/${activeVideo.youtubeVideoId}?autoplay=1&rel=0&modestbranding=1`}
-                title={activeVideo.title}
-                className="absolute inset-0 w-full h-full"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                allowFullScreen
-              />
-            </div>
-
-            {/* Modal Actions */}
-            <div className="flex items-center justify-between pt-2">
-              <span className="text-xs text-[#4E5C53]">
-                Source: <strong>{activeVideo.source || 'Magnet Brains'}</strong>
-              </span>
-
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => handleMarkComplete(activeVideo.id || activeVideo.youtubeVideoId)}
-                  className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
-                    completedIds.includes(activeVideo.id) || completedIds.includes(activeVideo.youtubeVideoId)
-                      ? 'bg-[#E8F5E9] text-[#2E7D32] border border-[#C8E6C9]'
-                      : 'bg-[#2E7D32] hover:bg-[#256629] text-white shadow-xs active:scale-95'
-                  }`}
-                  type="button"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>
-                    {completedIds.includes(activeVideo.id) || completedIds.includes(activeVideo.youtubeVideoId)
-                      ? 'Completed'
-                      : 'Mark as Completed'}
+          return (
+            <div className="rounded-3xl bg-white border border-[#E2E8E0] p-6 space-y-4 shadow-xs">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#2E7D32] mb-1">
+                    <FileText className="w-3.5 h-3.5" /> CBSE Class 10 Board Exam Archive
                   </span>
-                </button>
+                  <h2 className="text-xl font-extrabold text-[#18261E]">
+                    Previous Year Questions (PYQs) — {subjectName} ({pyqVideos.length})
+                  </h2>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={pyqYearFilter}
+                    onChange={(e) => setPyqYearFilter(e.target.value)}
+                    aria-label="Filter PYQ by year"
+                    className="text-xs font-semibold bg-[#FAFBF9] border border-[#E2E8E0] rounded-xl px-3 py-1.5 text-[#18261E]"
+                  >
+                    <option value="ALL">All Years</option>
+                    {pyqYears.map((yr) => (
+                      <option key={yr} value={String(yr)}>{yr}</option>
+                    ))}
+                  </select>
+                  {hasMathVariants && (
+                    <select
+                      value={pyqVariantFilter}
+                      onChange={(e) => setPyqVariantFilter(e.target.value)}
+                      aria-label="Filter Math PYQ by Standard or Basic"
+                      className="text-xs font-semibold bg-[#FAFBF9] border border-[#E2E8E0] rounded-xl px-3 py-1.5 text-[#18261E]"
+                    >
+                      <option value="ALL">Standard & Basic</option>
+                      <option value="Standard">Standard Only</option>
+                      <option value="Basic">Basic Only</option>
+                    </select>
+                  )}
+                </div>
+              </div>
 
-                <button
-                  onClick={() => setActiveVideo(null)}
-                  className="px-4 py-2 rounded-xl bg-[#F4F7F4] hover:bg-[#E2E8E0] text-xs font-semibold text-[#18261E] transition-colors"
-                  type="button"
-                >
-                  Close
-                </button>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {filteredPyqs.map((pyq, idx) => (
+                  <button
+                    key={pyq.id || idx}
+                    type="button"
+                    onClick={() => handleWatchLecture({ ...pyq, isPyq: true })}
+                    className={`card-interactive w-full text-left rounded-xl border p-3.5 flex items-center justify-between gap-3 cursor-pointer ${
+                      activeVideo?.youtubeVideoId === pyq.youtubeVideoId
+                        ? 'border-[#2E7D32] ring-2 ring-[#2E7D32]/20 bg-[#F4FBF5]'
+                        : 'border-[#E2E8E0] bg-[#FAFBF9] hover:border-[#2E7D32]'
+                    }`}
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {pyq.examYear && (
+                          <span className="text-[10px] font-extrabold px-2 py-0.5 rounded bg-[#E8F5E9] text-[#2E7D32]">
+                            {pyq.examYear}
+                          </span>
+                        )}
+                        {pyq.setNumber && (
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-white border border-[#E2E8E0] text-[#4E5C53]">
+                            {pyq.setNumber}
+                          </span>
+                        )}
+                        {pyq.mathVariant && pyq.mathVariant !== 'Combined' && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#EFF6FF] text-[#1D4ED8]">
+                            {pyq.mathVariant}
+                          </span>
+                        )}
+                        {pyq.pyqSyllabusStatus === 'CONTAINS_OLD_SYLLABUS_QUESTIONS' && (
+                          <span className="text-[9px] font-semibold px-2 py-0.5 rounded bg-[#FEF3C7] text-[#B45309]">
+                            May include pre-rationalised syllabus Qs
+                          </span>
+                        )}
+                      </div>
+                      <h4 className="text-xs font-bold text-[#18261E] truncate">{pyq.title}</h4>
+                      <span className="text-[10px] text-[#4E5C53] block">
+                        {pyq.duration || 'Solved Paper'} • Magnet Brains
+                      </span>
+                    </div>
+                    <span className="shrink-0 px-3 py-1.5 rounded-lg bg-[#2E7D32] text-white text-xs font-bold flex items-center gap-1">
+                      <Play className="w-3 h-3 fill-current" />
+                      <span>Solve</span>
+                    </span>
+                  </button>
+                ))}
               </div>
             </div>
-          </div>
-        </div>
-      )}
+          );
+        })()}
+      </div>
     </div>
   );
 }

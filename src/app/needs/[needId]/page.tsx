@@ -2,6 +2,7 @@ import React from 'react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { prisma } from '@/lib/db/prisma';
+import { getCurrentUser } from '@/lib/auth/session';
 import { ProgressBar } from '@/components/ui/atoms';
 import { SponsorNeedModal } from '@/components/donations/SponsorNeedModal';
 import {
@@ -18,6 +19,7 @@ export default async function NeedDetailPage({
   params: Promise<{ needId: string }>;
 }) {
   const { needId } = await params;
+  const currentUser = await getCurrentUser();
 
   const need = await prisma.institutionNeed.findUnique({
     where: { id: needId },
@@ -70,7 +72,11 @@ export default async function NeedDetailPage({
               </p>
             </div>
 
-            <SponsorNeedModal need={need} buttonLabel="Support this Need" />
+            <SponsorNeedModal
+              need={need}
+              buttonLabel="Support this Need"
+              currentUserRole={currentUser?.role || null}
+            />
           </div>
         </div>
 

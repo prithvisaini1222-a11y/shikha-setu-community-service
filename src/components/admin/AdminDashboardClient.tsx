@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useTransition } from 'react';
+import React, { useState, useTransition, useEffect } from 'react';
+import { useSearchParams } from 'next/navigation';
 import {
   verifyInstitutionAction,
   verifyVolunteerAction,
@@ -43,12 +44,30 @@ import {
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { AdminContentManagement } from './AdminContentManagement';
+import { AdminTeamManager } from './AdminTeamManager';
+import { ManagedInstitutionForm } from './ManagedInstitutionForm';
+import { AdminModuleId } from '@/lib/admin/permissions';
+import type { SafeAdminAccountDto } from '@/lib/admin/admin-accounts-service';
+
+type AdminTabId = AdminModuleId;
+
+interface CurrentAdminContext {
+  id: string;
+  name: string;
+  email: string;
+  adminRole: string;
+  permissions: AdminModuleId[];
+  isSuperAdmin: boolean;
+}
 
 interface AdminDashboardClientProps {
   institutions: any[];
   volunteers: any[];
   users: any[];
   auditLogs: any[];
+  adminActivityLogs?: any[];
+  managedAdmins?: SafeAdminAccountDto[];
+  currentAdmin?: CurrentAdminContext;
   chapters?: any[];
   videos?: any[];
   trustedChannels?: any[];
@@ -65,6 +84,9 @@ export function AdminDashboardClient({
   volunteers,
   users,
   auditLogs,
+  adminActivityLogs = [],
+  managedAdmins = [],
+  currentAdmin,
   chapters = [],
   videos = [],
   trustedChannels = [],
@@ -75,23 +97,39 @@ export function AdminDashboardClient({
   learners = [],
   classes = [],
 }: AdminDashboardClientProps) {
-  const [activeTab, setActiveTab] = useState<
-    | 'overview'
-    | 'users'
-    | 'learners'
-    | 'volunteers'
-    | 'donors'
-    | 'institutions'
-    | 'verification'
-    | 'curriculum'
-    | 'needs'
-    | 'donations'
-    | 'sessions'
-    | 'reports'
-    | 'impact'
-    | 'notifications'
-    | 'settings'
-  >('overview');
+  const searchParams = useSearchParams();
+  const allowedModules = React.useMemo<AdminModuleId[]>(() => {
+    if (currentAdmin?.isSuperAdmin) {
+      return [
+        'overview',
+        'users',
+        'learners',
+        'volunteers',
+        'donors',
+        'institutions',
+        'verification',
+        'curriculum',
+        'needs',
+        'donations',
+        'sessions',
+        'reports',
+        'impact',
+        'notifications',
+        'settings',
+        'admin_team',
+      ];
+    }
+    return currentAdmin?.permissions?.length ? currentAdmin.permissions : ['overview'];
+  }, [currentAdmin]);
+
+  const [activeTab, setActiveTab] = useState<AdminTabId>(allowedModules[0] || 'overview');
+
+  useEffect(() => {
+    const tab = searchParams.get('tab') as AdminTabId | null;
+    if (tab && allowedModules.includes(tab)) {
+      setActiveTab(tab);
+    }
+  }, [searchParams, allowedModules]);
 
   const [verificationSubTab, setVerificationSubTab] = useState<
     'institutions' | 'volunteers' | 'donors' | 'documents'
@@ -104,6 +142,7 @@ export function AdminDashboardClient({
   const [selectedUser, setSelectedUser] = useState<any | null>(null);
   const [changeNotes, setChangeNotes] = useState('');
   const [requestTarget, setRequestTarget] = useState<{ type: 'Institution' | 'Volunteer'; id: string } | null>(null);
+  const [managedInstitutions, setManagedInstitutions] = useState<any[]>(institutions);
 
   const [isPending, startTransition] = useTransition();
 
@@ -189,30 +228,48 @@ export function AdminDashboardClient({
   const verifiedInstitutions = institutions.filter((i) => i.verificationStatus === 'VERIFIED');
   const verifiedVolunteers = volunteers.filter((v) => v.verificationStatus === 'VERIFIED');
 
-  // Sidebar navigation links (15 sections as required)
-  const navItems = [
-    { id: 'overview', label: 'Overview', icon: Building2 },
-    { id: 'users', label: 'Users', icon: Users, count: users.length },
-    { id: 'learners', label: 'Learners', icon: BookOpen, count: learners.length },
-    { id: 'volunteers', label: 'Volunteers', icon: GraduationCap, count: volunteers.length },
-    { id: 'donors', label: 'Donors', icon: HeartHandshake, count: users.filter((u) => u.role === 'DONOR').length },
-    { id: 'institutions', label: 'Institutions', icon: Building2, count: institutions.length },
-    {
-      id: 'verification',
-      label: 'Verification',
-      icon: ShieldCheck,
-      count: pendingInstitutions.length + pendingVolunteers.length,
-      alert: pendingInstitutions.length + pendingVolunteers.length > 0,
-    },
-    { id: 'curriculum', label: 'Learning Content', icon: BookOpen, count: videos.length },
-    { id: 'needs', label: 'Needs', icon: Layers, count: needs.length },
-    { id: 'donations', label: 'Donations', icon: HeartHandshake, count: donations.length },
-    { id: 'sessions', label: 'Teaching Sessions', icon: Calendar, count: sessions.length },
-    { id: 'reports', label: 'Reports', icon: FileText, count: videoReports.length },
-    { id: 'impact', label: 'Impact', icon: BarChart3 },
-    { id: 'notifications', label: 'Notifications', icon: Bell },
-    { id: 'settings', label: 'Settings', icon: Settings },
-  ];
+  // Sidebar navigation links filtered strictly to assigned server permissions
+  const allNavItems: Array<{
+    id: AdminTabId;
+    label: string;
+    icon: any;
+    count?: number;
+    alert?: boolean;
+  }> = [
+      { id: 'overview', label: 'Overview', icon: Building2 },
+      { id: 'users', label: 'Users', icon: Users, count: users.length },
+      { id: 'learners', label: 'Learners', icon: BookOpen, count: learners.length },
+      { id: 'volunteers', label: 'Volunteers', icon: GraduationCap, count: volunteers.length },
+      { id: 'donors', label: 'Donors', icon: HeartHandshake, count: users.filter((u) => u.role === 'DONOR').length },
+      { id: 'institutions', label: 'Institutions', icon: Building2, count: institutions.length },
+      {
+        id: 'verification',
+        label: 'Verification',
+        icon: ShieldCheck,
+        count: pendingInstitutions.length + pendingVolunteers.length,
+        alert: pendingInstitutions.length + pendingVolunteers.length > 0,
+      },
+      { id: 'curriculum', label: 'Learning Content', icon: BookOpen, count: videos.length },
+      { id: 'needs', label: 'Needs', icon: Layers, count: needs.length },
+      { id: 'donations', label: 'Donations', icon: HeartHandshake, count: donations.length },
+      { id: 'sessions', label: 'Teaching Sessions', icon: Calendar, count: sessions.length },
+      { id: 'reports', label: 'Reports', icon: FileText, count: videoReports.length },
+      { id: 'impact', label: 'Impact', icon: BarChart3 },
+      { id: 'notifications', label: 'Notifications', icon: Bell },
+      { id: 'settings', label: 'Settings', icon: Settings },
+      ...(currentAdmin?.isSuperAdmin
+        ? [
+          {
+            id: 'admin_team' as const,
+            label: 'Admin Team & RBAC',
+            icon: ShieldCheck,
+            count: managedAdmins.length,
+          },
+        ]
+        : []),
+    ];
+
+  const navItems = allNavItems.filter((item) => allowedModules.includes(item.id));
 
   return (
     <div className="space-y-6">
@@ -239,7 +296,11 @@ export function AdminDashboardClient({
         <div className="flex items-center gap-2.5 self-start md:self-auto">
           <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FAFBF9] border border-[#E2E8E0] text-xs font-semibold text-[#25352B]">
             <ShieldCheck className="w-4 h-4 text-[#2E7D4E]" />
-            <span>Root Admin Authorized</span>
+            <span>
+              {currentAdmin?.isSuperAdmin
+                ? 'Super Admin • Root Authorized'
+                : `${currentAdmin?.adminRole || 'Admin'} (${allowedModules.length} modules)`}
+            </span>
           </span>
         </div>
       </div>
@@ -260,11 +321,10 @@ export function AdminDashboardClient({
                   key={item.id}
                   type="button"
                   onClick={() => setActiveTab(item.id as any)}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                    isActive
-                      ? 'bg-[#EEF7F0] text-[#1B4D2F] font-bold shadow-2xs'
-                      : 'text-[#4E5C53] hover:bg-[#FAFBF9] hover:text-[#18261E]'
-                  }`}
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${isActive
+                    ? 'bg-[#EEF7F0] text-[#1B4D2F] font-bold shadow-2xs'
+                    : 'text-[#4E5C53] hover:bg-[#FAFBF9] hover:text-[#18261E]'
+                    }`}
                 >
                   <div className="flex items-center gap-2.5">
                     <Icon className={`w-4 h-4 ${isActive ? 'text-[#2E7D4E]' : 'text-[#8E9990]'}`} />
@@ -272,13 +332,12 @@ export function AdminDashboardClient({
                   </div>
                   {item.count !== undefined && item.count > 0 && (
                     <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                        item.alert
-                          ? 'bg-amber-100 text-amber-800'
-                          : isActive
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${item.alert
+                        ? 'bg-amber-100 text-amber-800'
+                        : isActive
                           ? 'bg-white text-[#1B4D2F] border border-[#78B98A]/30'
                           : 'bg-[#FAFBF9] text-[#647067] border border-[#E2E8E0]'
-                      }`}
+                        }`}
                     >
                       {item.count}
                     </span>
@@ -654,11 +713,10 @@ export function AdminDashboardClient({
                     <div className="flex items-center justify-between">
                       <strong className="text-sm text-[#18261E]">{vol.fullName}</strong>
                       <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                          vol.verificationStatus === 'VERIFIED'
-                            ? 'bg-[#EEF7F0] text-[#1B4D2F] border border-[#78B98A]/30'
-                            : 'bg-[#FEF9ED] text-[#8C6013] border border-[#FDE5A9]'
-                        }`}
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${vol.verificationStatus === 'VERIFIED'
+                          ? 'bg-[#EEF7F0] text-[#1B4D2F] border border-[#78B98A]/30'
+                          : 'bg-[#FEF9ED] text-[#8C6013] border border-[#FDE5A9]'
+                          }`}
                       >
                         {vol.verificationStatus}
                       </span>
@@ -729,17 +787,20 @@ export function AdminDashboardClient({
                 <p className="text-xs text-[#647067]">Registered homes and non-profit centers hosting learners.</p>
               </div>
 
+              <ManagedInstitutionForm
+                onProvisioned={(inst) => setManagedInstitutions((prev) => [inst, ...prev])}
+              />
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {institutions.map((inst) => (
+                {managedInstitutions.map((inst) => (
                   <div key={inst.id} className="p-4 rounded-xl bg-[#FAFBF9] border border-[#E2E8E0] space-y-2 text-xs">
                     <div className="flex items-center justify-between">
                       <strong className="text-sm text-[#18261E]">{inst.orgName}</strong>
                       <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                          inst.verificationStatus === 'VERIFIED'
-                            ? 'bg-[#EEF7F0] text-[#1B4D2F] border border-[#78B98A]/30'
-                            : 'bg-[#FEF9ED] text-[#8C6013] border border-[#FDE5A9]'
-                        }`}
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${inst.verificationStatus === 'VERIFIED'
+                          ? 'bg-[#EEF7F0] text-[#1B4D2F] border border-[#78B98A]/30'
+                          : 'bg-[#FEF9ED] text-[#8C6013] border border-[#FDE5A9]'
+                          }`}
                       >
                         {inst.verificationStatus}
                       </span>
@@ -772,44 +833,40 @@ export function AdminDashboardClient({
                 <button
                   type="button"
                   onClick={() => setVerificationSubTab('institutions')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                    verificationSubTab === 'institutions'
-                      ? 'bg-[#2E7D4E] text-white'
-                      : 'bg-[#FAFBF9] text-[#647067] hover:bg-[#FAFBF9]/80'
-                  }`}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${verificationSubTab === 'institutions'
+                    ? 'bg-[#2E7D4E] text-white'
+                    : 'bg-[#FAFBF9] text-[#647067] hover:bg-[#FAFBF9]/80'
+                    }`}
                 >
                   Institutions ({institutions.length})
                 </button>
                 <button
                   type="button"
                   onClick={() => setVerificationSubTab('volunteers')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                    verificationSubTab === 'volunteers'
-                      ? 'bg-[#2E7D4E] text-white'
-                      : 'bg-[#FAFBF9] text-[#647067] hover:bg-[#FAFBF9]/80'
-                  }`}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${verificationSubTab === 'volunteers'
+                    ? 'bg-[#2E7D4E] text-white'
+                    : 'bg-[#FAFBF9] text-[#647067] hover:bg-[#FAFBF9]/80'
+                    }`}
                 >
                   Volunteers ({volunteers.length})
                 </button>
                 <button
                   type="button"
                   onClick={() => setVerificationSubTab('donors')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                    verificationSubTab === 'donors'
-                      ? 'bg-[#2E7D4E] text-white'
-                      : 'bg-[#FAFBF9] text-[#647067] hover:bg-[#FAFBF9]/80'
-                  }`}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${verificationSubTab === 'donors'
+                    ? 'bg-[#2E7D4E] text-white'
+                    : 'bg-[#FAFBF9] text-[#647067] hover:bg-[#FAFBF9]/80'
+                    }`}
                 >
                   Donors
                 </button>
                 <button
                   type="button"
                   onClick={() => setVerificationSubTab('documents')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                    verificationSubTab === 'documents'
-                      ? 'bg-[#2E7D4E] text-white'
-                      : 'bg-[#FAFBF9] text-[#647067] hover:bg-[#FAFBF9]/80'
-                  }`}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${verificationSubTab === 'documents'
+                    ? 'bg-[#2E7D4E] text-white'
+                    : 'bg-[#FAFBF9] text-[#647067] hover:bg-[#FAFBF9]/80'
+                    }`}
                 >
                   Document Audit
                 </button>
@@ -829,11 +886,10 @@ export function AdminDashboardClient({
                         </div>
                         <div className="flex items-center gap-2">
                           <span
-                            className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
-                              inst.verificationStatus === 'VERIFIED'
-                                ? 'bg-[#EEF7F0] text-[#1B4D2F] border border-[#78B98A]/30'
-                                : 'bg-[#FEF9ED] text-[#8C6013] border border-[#FDE5A9]'
-                            }`}
+                            className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${inst.verificationStatus === 'VERIFIED'
+                              ? 'bg-[#EEF7F0] text-[#1B4D2F] border border-[#78B98A]/30'
+                              : 'bg-[#FEF9ED] text-[#8C6013] border border-[#FDE5A9]'
+                              }`}
                           >
                             {inst.verificationStatus}
                           </span>
@@ -881,11 +937,10 @@ export function AdminDashboardClient({
                         </div>
                         <div className="flex items-center gap-2">
                           <span
-                            className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
-                              vol.verificationStatus === 'VERIFIED'
-                                ? 'bg-[#EEF7F0] text-[#1B4D2F] border border-[#78B98A]/30'
-                                : 'bg-[#FEF9ED] text-[#8C6013] border border-[#FDE5A9]'
-                            }`}
+                            className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${vol.verificationStatus === 'VERIFIED'
+                              ? 'bg-[#EEF7F0] text-[#1B4D2F] border border-[#78B98A]/30'
+                              : 'bg-[#FEF9ED] text-[#8C6013] border border-[#FDE5A9]'
+                              }`}
                           >
                             {vol.verificationStatus}
                           </span>
@@ -1248,6 +1303,15 @@ export function AdminDashboardClient({
                 ))}
               </div>
             </div>
+          )}
+
+          {/* TAB 16: ADMIN TEAM & RBAC (SUPER ADMIN ONLY) */}
+          {activeTab === 'admin_team' && currentAdmin?.isSuperAdmin && (
+            <AdminTeamManager
+              currentAdminId={currentAdmin.id}
+              initialAdmins={managedAdmins}
+              adminActivityLogs={adminActivityLogs}
+            />
           )}
         </div>
       </div>

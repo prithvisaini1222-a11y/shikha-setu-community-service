@@ -1,14 +1,28 @@
 'use server';
 
 import { prisma } from '@/lib/db/prisma';
-import { getCurrentUser } from '@/lib/auth/session';
+import {
+  authorizeAdminAction,
+  authorizeSuperAdminAction,
+} from '@/lib/admin/admin-api-auth';
+import {
+  createManagedAdminAccount,
+  initiateManagedAdminPasswordReset,
+  setManagedAdminActiveStatus,
+  updateManagedAdminPermissions,
+} from '@/lib/admin/admin-accounts-service';
 import { sendNotification } from '@/lib/notifications/service';
-import { VerificationStatus } from '@prisma/client';
+import {
+  createLockedPendingHash,
+  generateOneTimeResetToken,
+} from '@/lib/auth/password';
+import { UserRole, VerificationStatus } from '@prisma/client';
 import { revalidatePath } from 'next/cache';
 
 export async function verifyInstitutionAction(institutionId: string, status: VerificationStatus) {
-  const user = await getCurrentUser();
-  if (!user || user.role !== 'ADMIN') return { error: 'Unauthorized' };
+  const auth = await authorizeAdminAction('verification');
+  if ('error' in auth) return { error: auth.error };
+  const user = auth.user;
 
   const institution = await prisma.institution.update({
     where: { id: institutionId },
@@ -30,7 +44,6 @@ export async function verifyInstitutionAction(institutionId: string, status: Ver
     link: '/dashboard/institution',
   });
 
-  // Audit log
   await prisma.auditLog.create({
     data: {
       userId: user.id,
@@ -46,8 +59,9 @@ export async function verifyInstitutionAction(institutionId: string, status: Ver
 }
 
 export async function verifyVolunteerAction(volunteerId: string, status: VerificationStatus) {
-  const user = await getCurrentUser();
-  if (!user || user.role !== 'ADMIN') return { error: 'Unauthorized' };
+  const auth = await authorizeAdminAction('verification');
+  if ('error' in auth) return { error: auth.error };
+  const user = auth.user;
 
   const volunteer = await prisma.volunteer.update({
     where: { id: volunteerId },
@@ -69,7 +83,6 @@ export async function verifyVolunteerAction(volunteerId: string, status: Verific
     link: '/dashboard/volunteer',
   });
 
-  // Audit log
   await prisma.auditLog.create({
     data: {
       userId: user.id,
@@ -85,12 +98,22 @@ export async function verifyVolunteerAction(volunteerId: string, status: Verific
 }
 
 export async function toggleUserVerificationAction(userId: string, isVerified: boolean) {
-  const user = await getCurrentUser();
-  if (!user || user.role !== 'ADMIN') return { error: 'Unauthorized' };
+  const auth = await authorizeAdminAction('users');
+  if ('error' in auth) return { error: auth.error };
 
   await prisma.user.update({
     where: { id: userId },
     data: { isVerified },
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      userId: auth.user.id,
+      action: isVerified ? 'USER_VERIFIED' : 'USER_UNVERIFIED',
+      entityType: 'User',
+      entityId: userId,
+      detailsJson: JSON.stringify({ adminName: auth.user.name, isVerified }),
+    },
   });
 
   revalidatePath('/dashboard/admin');
@@ -106,8 +129,9 @@ export async function requestChangesAction({
   entityId: string;
   notes: string;
 }) {
-  const user = await getCurrentUser();
-  if (!user || user.role !== 'ADMIN') return { error: 'Unauthorized' };
+  const auth = await authorizeAdminAction('verification');
+  if ('error' in auth) return { error: auth.error };
+  const user = auth.user;
 
   let targetUserId = '';
   if (entityType === 'Institution') {
@@ -142,8 +166,9 @@ export async function requestChangesAction({
 }
 
 export async function updateNeedStatusByAdminAction(needId: string, status: any) {
-  const user = await getCurrentUser();
-  if (!user || user.role !== 'ADMIN') return { error: 'Unauthorized' };
+  const auth = await authorizeAdminAction('needs');
+  if ('error' in auth) return { error: auth.error };
+  const user = auth.user;
 
   await prisma.institutionNeed.update({
     where: { id: needId },
@@ -174,8 +199,8 @@ export async function updateSessionStatusByAdminAction({
   status: any;
   attendanceCount?: number;
 }) {
-  const user = await getCurrentUser();
-  if (!user || user.role !== 'ADMIN') return { error: 'Unauthorized' };
+  const auth = await authorizeAdminAction('sessions');
+  if ('error' in auth) return { error: auth.error };
 
   await prisma.session.update({
     where: { id: sessionId },
@@ -190,8 +215,8 @@ export async function updateSessionStatusByAdminAction({
 }
 
 export async function updateDonationStatusByAdminAction(donationId: string, status: any) {
-  const user = await getCurrentUser();
-  if (!user || user.role !== 'ADMIN') return { error: 'Unauthorized' };
+  const auth = await authorizeAdminAction('donations');
+  if ('error' in auth) return { error: auth.error };
 
   const updates: any = { status };
   if (status === 'INSTITUTION_RECEIVED') {
@@ -209,3 +234,189 @@ export async function updateDonationStatusByAdminAction(donationId: string, stat
   return { success: true };
 }
 
+// ==========================================
+// SUPER ADMIN: ADMINISTRATOR LIFECYCLE ACTIONS
+// ==========================================
+
+export async function createAdminAccountAction(input: {
+  name: string;
+  email: string;
+  adminRole: string;
+  permissions: string[];
+}) {
+  const auth = await authorizeSuperAdminAction();
+  if ('error' in auth) return { error: auth.error };
+
+  const res = await createManagedAdminAccount(auth.user, input);
+  if (!res.ok) return { error: res.error };
+
+  return {
+    success: true,
+    admin: res.admin,
+    inviteToken: res.inviteToken,
+    setupPath: res.setupPath,
+  };
+}
+
+export async function updateAdminPermissionsAction(input: {
+  targetUserId: string;
+  adminRole: string;
+  permissions: string[];
+}) {
+  const auth = await authorizeSuperAdminAction();
+  if ('error' in auth) return { error: auth.error };
+
+  const res = await updateManagedAdminPermissions(auth.user, input);
+  if (!res.ok) return { error: res.error };
+
+  return { success: true, admin: res.admin };
+}
+
+export async function toggleAdminActiveAction(input: {
+  targetUserId: string;
+  isActive: boolean;
+}) {
+  const auth = await authorizeSuperAdminAction();
+  if ('error' in auth) return { error: auth.error };
+
+  const res = await setManagedAdminActiveStatus(auth.user, input);
+  if (!res.ok) return { error: res.error };
+
+  return { success: true, admin: res.admin };
+}
+
+export async function initiateAdminPasswordResetAction(targetUserId: string) {
+  const auth = await authorizeSuperAdminAction();
+  if ('error' in auth) return { error: auth.error };
+
+  const res = await initiateManagedAdminPasswordReset(auth.user, { targetUserId });
+  if (!res.ok) return { error: res.error };
+
+  return {
+    success: true,
+    admin: res.admin,
+    resetToken: res.resetToken,
+    setupPath: res.setupPath,
+  };
+}
+
+function sanitizeDocUrl(rawUrl?: string): string | null {
+  if (!rawUrl || !rawUrl.trim()) return null;
+  const trimmed = rawUrl.trim();
+  if (trimmed.startsWith('/')) return trimmed;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return null;
+}
+
+/**
+ * Provisions an Institution / CCI account strictly through Admin governance
+ * (never available on public self-registration) and issues a one-time setup link.
+ */
+export async function provisionManagedInstitutionAction(input: {
+  orgName: string;
+  email: string;
+  registrationNumber: string;
+  state: string;
+  city: string;
+  address: string;
+  contactPerson: string;
+  phone: string;
+  childCount?: number;
+  verificationDocUrl?: string;
+  autoVerify?: boolean;
+}) {
+  const auth = await authorizeAdminAction('institutions');
+  if ('error' in auth) return { error: auth.error };
+  const actor = auth.user;
+
+  const orgName = (input.orgName || '').trim();
+  const email = (input.email || '').trim().toLowerCase();
+  const registrationNumber = (input.registrationNumber || '').trim();
+  const state = (input.state || '').trim();
+  const city = (input.city || '').trim();
+  const address = (input.address || '').trim();
+  const contactPerson = (input.contactPerson || '').trim();
+  const phone = (input.phone || '').trim();
+  const childCount = Math.max(0, Math.min(5000, Number(input.childCount ?? 0) || 0));
+  const safeDocUrl = sanitizeDocUrl(input.verificationDocUrl);
+
+  if (orgName.length < 3) return { error: 'Organization name must be at least 3 characters.' };
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { error: 'Please enter a valid institutional email address.' };
+  }
+  if (!registrationNumber || !state || !city || !contactPerson || !phone) {
+    return { error: 'Registration number, state, city, contact person, and phone are required.' };
+  }
+  if (input.verificationDocUrl && input.verificationDocUrl.trim() && !safeDocUrl) {
+    return { error: 'Verification document URL must start with https://, http://, or /.' };
+  }
+
+  const existing = await prisma.user.findUnique({ where: { email } });
+  if (existing) {
+    return { error: 'An account with this email already exists.' };
+  }
+
+  const { rawToken, tokenHash } = generateOneTimeResetToken();
+  const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000);
+  const autoVerify = Boolean(input.autoVerify);
+
+  const created = await prisma.$transaction(async (tx) => {
+    const user = await tx.user.create({
+      data: {
+        name: orgName,
+        email,
+        role: UserRole.INSTITUTION,
+        isVerified: autoVerify,
+        isActive: true,
+        createdByAdminId: actor.id,
+        passwordHash: createLockedPendingHash(),
+        passwordResetTokenHash: tokenHash,
+        passwordResetExpiresAt: expiresAt,
+      },
+    });
+
+    const institution = await tx.institution.create({
+      data: {
+        userId: user.id,
+        orgName,
+        registrationNumber,
+        state,
+        city,
+        address: address || `${city}, ${state}`,
+        contactPerson,
+        phone,
+        email,
+        childCount,
+        verificationStatus: autoVerify ? VerificationStatus.VERIFIED : VerificationStatus.PENDING,
+        verificationDocUrl: safeDocUrl,
+      },
+      include: { user: true },
+    });
+
+    return institution;
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      userId: actor.id,
+      action: 'INSTITUTION_MANAGED_CREATED',
+      entityType: 'Institution',
+      entityId: created.id,
+      detailsJson: JSON.stringify({
+        adminEmail: actor.email,
+        orgName: created.orgName,
+        email,
+        autoVerify,
+      }),
+    },
+  });
+
+  revalidatePath('/dashboard/admin');
+
+  return {
+    success: true,
+    institution: created,
+    inviteToken: rawToken,
+    setupPath: `/auth/reset-password?token=${encodeURIComponent(rawToken)}`,
+  };
+}

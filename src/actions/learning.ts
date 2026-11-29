@@ -132,6 +132,7 @@ export async function trackVideoProgressAction(params: {
   videoId: string;
   progressPercentage: number;
   watchTimeSeconds: number;
+  lastPositionSeconds?: number;
   completed?: boolean;
 }) {
   try {
@@ -146,7 +147,7 @@ export async function trackVideoProgressAction(params: {
       return { success: false, error: 'Unauthorized: Learner profile required' };
     }
 
-    const { videoId, progressPercentage, watchTimeSeconds, completed } = params;
+    const { videoId, progressPercentage, watchTimeSeconds, lastPositionSeconds, completed } = params;
 
     // Resolve video by ID or YouTube ID for robustness
     const video = await prisma.learningVideo.findFirst({
@@ -160,6 +161,9 @@ export async function trackVideoProgressAction(params: {
     }
 
     const resolvedVideoId = video.id;
+    const clampedPct = Math.max(0, Math.min(100, progressPercentage));
+    const safeLastPos = Math.max(0, Math.floor(lastPositionSeconds ?? watchTimeSeconds ?? 0));
+    const isComplete = completed ?? clampedPct >= 85;
 
     const record = await prisma.learnerVideoProgress.upsert({
       where: {
@@ -169,17 +173,19 @@ export async function trackVideoProgressAction(params: {
         },
       },
       update: {
-        progressPercentage: Math.max(0, Math.min(100, progressPercentage)),
-        watchTimeSeconds,
-        completed: completed ?? progressPercentage >= 90,
+        progressPercentage: clampedPct,
+        watchTimeSeconds: Math.max(0, Math.floor(watchTimeSeconds)),
+        lastPositionSeconds: safeLastPos,
+        completed: isComplete,
         lastWatchedAt: new Date(),
       },
       create: {
         learnerId,
         videoId: resolvedVideoId,
-        progressPercentage: Math.max(0, Math.min(100, progressPercentage)),
-        watchTimeSeconds,
-        completed: completed ?? progressPercentage >= 90,
+        progressPercentage: clampedPct,
+        watchTimeSeconds: Math.max(0, Math.floor(watchTimeSeconds)),
+        lastPositionSeconds: safeLastPos,
+        completed: isComplete,
         lastWatchedAt: new Date(),
       },
     });

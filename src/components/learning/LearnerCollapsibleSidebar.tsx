@@ -9,6 +9,7 @@ import {
   Layers,
   BarChart3,
   Sparkles,
+  MessageCircle,
   Compass,
   GraduationCap,
   ChevronLeft,
@@ -70,13 +71,13 @@ export function LearnerCollapsibleSidebar({
     },
     {
       label: 'Practice & Quizzes',
-      href: '#practice',
+      href: '/learner/practice',
       icon: BarChart3,
     },
     {
       label: 'Ask a Doubt',
-      href: '#doubts',
-      icon: Sparkles,
+      href: '/learner/ask-doubt',
+      icon: MessageCircle,
     },
     {
       label: 'Career Guidance',

@@ -1,0 +1,15 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ShikshaSetu stores relational learning, practice, AI, and RBAC data in PostgreSQL + Prisma.
+    // Keep Firestore locked down by default until explicit client-side collections are introduced.
+    match /users/{userId} {
+      allow read: if request.auth != null && request.auth.uid == userId;
+      allow write: if false; // Managed exclusively by verified backend
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

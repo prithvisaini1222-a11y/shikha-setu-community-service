@@ -4,19 +4,22 @@ import { prisma } from '@/lib/db/prisma';
 import { getCurrentUser } from '@/lib/auth/session';
 import { calculateVolunteerNeedMatch } from '@/lib/matching/matcher';
 import { sendNotification } from '@/lib/notifications/service';
-import { RequestStatus, SessionStatus } from '@prisma/client';
+import { RequestStatus, SessionStatus, UserRole } from '@prisma/client';
 import { revalidatePath } from 'next/cache';
 
 export async function submitTeachForADayAction(formData: FormData) {
   const user = await getCurrentUser();
+  if (!user || (user.role !== UserRole.VOLUNTEER && user.role !== UserRole.ADMIN)) {
+    return { error: 'Only signed-in Volunteer Teachers can submit Teach for a Day requests.' };
+  }
   let volunteerId = user?.volunteerId;
   if (!volunteerId && user?.id) {
     const v = await prisma.volunteer.findFirst({ where: { userId: user.id } });
     volunteerId = v?.id;
   }
 
-  if (!user || !volunteerId) {
-    return { error: 'You must be logged in as a verified volunteer.' };
+  if (!volunteerId) {
+    return { error: 'Volunteer teacher profile not found for your account.' };
   }
 
   const volunteer = await prisma.volunteer.findUnique({

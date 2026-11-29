@@ -1,6 +1,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { prisma } from '@/lib/db/prisma';
+import { getCurrentUser } from '@/lib/auth/session';
 import { ProgressBar } from '@/components/ui/atoms';
 import { SponsorNeedModal } from '@/components/donations/SponsorNeedModal';
 import { Search, Building2, CheckCircle2, AlertCircle, Inbox, ArrowRight } from 'lucide-react';
@@ -12,6 +13,7 @@ export default async function NeedsPage({
 }: {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
+  const currentUser = await getCurrentUser();
   const resolvedSearchParams = await searchParams;
   const categoryFilter = typeof resolvedSearchParams.category === 'string' ? resolvedSearchParams.category : undefined;
   const urgencyFilter = typeof resolvedSearchParams.urgency === 'string' ? resolvedSearchParams.urgency : undefined;
@@ -214,7 +216,11 @@ export default async function NeedsPage({
                       View Details
                     </Link>
                     <div className="transition-transform duration-200 group-hover:scale-[1.02]">
-                      <SponsorNeedModal need={need} buttonLabel="Support this Need" />
+                      <SponsorNeedModal
+                        need={need}
+                        buttonLabel="Support this Need"
+                        currentUserRole={currentUser?.role || null}
+                      />
                     </div>
                   </div>
                 </div>

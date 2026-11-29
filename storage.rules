@@ -1,0 +1,38 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Public read-only educational assets if uploaded under /public
+    match /public/{allPaths=**} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Verified KYC / verification documents: authenticated + email-verified users only, max 5MB, PDF/Images
+    match /kyc/{folder}/{fileName} {
+      allow read: if request.auth != null && request.auth.token.email_verified == true;
+      allow write: if request.auth != null
+        && request.auth.token.email_verified == true
+        && request.resource != null
+        && request.resource.size <= 5 * 1024 * 1024
+        && (
+          request.resource.contentType == 'application/pdf' ||
+          request.resource.contentType.matches('image/(jpeg|png|webp)')
+        );
+    }
+
+    // User-scoped profile uploads
+    match /users/{userId}/{allPaths=**} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource != null
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+    }
+
+    // Default deny everything else
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

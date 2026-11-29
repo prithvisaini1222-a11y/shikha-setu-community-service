@@ -1,9 +1,10 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { submitDoubtAction } from '@/actions/learning';
+import { AITutorChat } from './AITutorChat';
 import {
-  Sparkles,
   HelpCircle,
   CheckCircle2,
   Clock,
@@ -12,6 +13,8 @@ import {
   BookOpen,
   UserCheck,
   AlertCircle,
+  MessageCircle,
+  ExternalLink,
 } from 'lucide-react';
 
 export interface DoubtItem {
@@ -40,6 +43,7 @@ export function LearnerDoubtsView({
   currentClass,
 }: LearnerDoubtsViewProps) {
   const [doubtsList, setDoubtsList] = useState<DoubtItem[]>(initialDoubts);
+  const [doubtMode, setDoubtMode] = useState<'AI_TUTOR' | 'EDUCATOR'>('AI_TUTOR');
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>(subjects[0]?.id || '');
   const [selectedChapterId, setSelectedChapterId] = useState<string>('');
   const [questionText, setQuestionText] = useState<string>('');
@@ -139,30 +143,101 @@ export function LearnerDoubtsView({
   });
 
   return (
-    <div className="space-y-6">
-      {/* Banner */}
-      <div className="bg-white rounded-3xl border border-[#E2E8E0] p-6 sm:p-8 shadow-xs relative overflow-hidden">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#E8F5E9] text-[#2E7D32] border border-[#C8E6C9]">
-              <Sparkles className="w-3.5 h-3.5" />
-              Supervised Academic Doubt Resolution
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-black text-[#18261E] tracking-tight">
-              Ask a Doubt
-            </h1>
-            <p className="text-xs sm:text-sm text-[#4E5C53]">
-              Need help understanding a formula, theorem, grammar rule, or scientific concept? Ask our certified educators.
-            </p>
+    <div className="space-y-4">
+      {/* Compact Header & Switch between Ask Setu AI and Volunteer Educator Queue */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold text-[#18261E] tracking-tight">Ask Setu</h1>
+          <p className="text-xs text-[#647067]">
+            Get instant study help or send a written question to a school mentor.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1 bg-white p-1 rounded-xl border border-[#E2E8E0]">
+            <button
+              type="button"
+              onClick={() => setDoubtMode('AI_TUTOR')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                doubtMode === 'AI_TUTOR'
+                  ? 'bg-[#2E7D4E] text-white'
+                  : 'text-[#4E5C53] hover:text-[#18261E]'
+              }`}
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              <span>Ask Setu</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setDoubtMode('EDUCATOR')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                doubtMode === 'EDUCATOR'
+                  ? 'bg-[#2E7D4E] text-white'
+                  : 'text-[#4E5C53] hover:text-[#18261E]'
+              }`}
+            >
+              <UserCheck className="w-3.5 h-3.5" />
+              <span>Volunteer Mentors ({doubtsList.length})</span>
+            </button>
           </div>
 
-          <div className="flex items-center gap-2 bg-[#FAFBF9] border border-[#E2E8E0] px-3.5 py-2 rounded-2xl text-xs font-semibold text-[#18261E] shrink-0">
-            <ShieldCheck className="w-4 h-4 text-[#2E7D32]" />
-            <span>Supervised & Safe</span>
-          </div>
+          <Link
+            href="/learner/ask-doubt"
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-[#E2E8E0] hover:border-[#4F9D69] text-xs font-medium text-[#2E7D4E] transition-colors"
+          >
+            <span>Open Full Page</span>
+            <ExternalLink className="w-3.5 h-3.5" />
+          </Link>
         </div>
       </div>
 
+      {doubtMode === 'AI_TUTOR' ? (
+        <div className="h-[640px]">
+          {(() => {
+            const currentChapterObj = availableChapters.find((c) => c.id === selectedChapterId);
+            const aiContext = {
+              studentClass: currentClass,
+              board: 'CBSE',
+              academicSession: '2026-27',
+              subjectId: selectedSubjectId || undefined,
+              subject: currentSubjectObj?.name || 'Science',
+              bookName: currentSubjectObj?.bookName || 'NCERT',
+              textbookEdition: 'NCERT 2026-27',
+              chapterId: selectedChapterId || 'dashboard-doubt',
+              chapterNumber: currentChapterObj?.chapterNumber || 1,
+              chapterTitle: currentChapterObj?.title || 'Chapter Overview',
+              chapterDescription: currentChapterObj?.description || undefined,
+              contextMode: 'ENTIRE_CHAPTER' as const,
+              language: 'English' as const,
+            };
+
+            return (
+              <AITutorChat
+                initialContext={aiContext}
+                availableSubjects={subjects.map((s) => ({
+                  id: s.id,
+                  name: s.name,
+                  bookName: s.bookName,
+                  chapters: (s.chapters || []).map((c: any) => ({
+                    id: c.id,
+                    chapterNumber: c.chapterNumber,
+                    title: c.title,
+                    lectures: (c.videos || []).map((v: any) => ({
+                      id: v.id,
+                      title: v.title,
+                      youtubeVideoId: v.youtubeVideoId,
+                      order: v.order,
+                    })),
+                  })),
+                }))}
+                allowSubjectChapterPicker={true}
+                showFullPageLink={true}
+                className="h-full"
+              />
+            );
+          })()}
+        </div>
+      ) : (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left Column: Ask Form (5 Cols) */}
         <div className="lg:col-span-5 bg-white rounded-3xl border border-[#E2E8E0] p-6 shadow-xs space-y-5">
@@ -241,11 +316,10 @@ export function LearnerDoubtsView({
             {/* Feedback alert */}
             {submissionFeedback && (
               <div
-                className={`p-3 rounded-xl text-xs flex items-start gap-2 ${
-                  submissionFeedback.type === 'success'
-                    ? 'bg-[#E8F5E9] border border-[#C8E6C9] text-[#1B5E20]'
-                    : 'bg-[#FFEBEE] border border-[#FFCDD2] text-[#C62828]'
-                }`}
+                className={`p-3 rounded-xl text-xs flex items-start gap-2 ${submissionFeedback.type === 'success'
+                  ? 'bg-[#E8F5E9] border border-[#C8E6C9] text-[#1B5E20]'
+                  : 'bg-[#FFEBEE] border border-[#FFCDD2] text-[#C62828]'
+                  }`}
               >
                 {submissionFeedback.type === 'success' ? (
                   <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
@@ -290,33 +364,30 @@ export function LearnerDoubtsView({
               <button
                 type="button"
                 onClick={() => setStatusFilter('ALL')}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer ${
-                  statusFilter === 'ALL'
-                    ? 'bg-[#2E7D32] text-white'
-                    : 'bg-white border border-[#E2E8E0] text-[#4E5C53] hover:text-[#18261E]'
-                }`}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer ${statusFilter === 'ALL'
+                  ? 'bg-[#2E7D32] text-white'
+                  : 'bg-white border border-[#E2E8E0] text-[#4E5C53] hover:text-[#18261E]'
+                  }`}
               >
                 All Doubts ({doubtsList.length})
               </button>
               <button
                 type="button"
                 onClick={() => setStatusFilter('ANSWERED')}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer ${
-                  statusFilter === 'ANSWERED'
-                    ? 'bg-[#2E7D32] text-white'
-                    : 'bg-white border border-[#E2E8E0] text-[#4E5C53] hover:text-[#18261E]'
-                }`}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer ${statusFilter === 'ANSWERED'
+                  ? 'bg-[#2E7D32] text-white'
+                  : 'bg-white border border-[#E2E8E0] text-[#4E5C53] hover:text-[#18261E]'
+                  }`}
               >
                 Answered ({doubtsList.filter((d) => d.status === 'ANSWERED' || d.status === 'RESOLVED').length})
               </button>
               <button
                 type="button"
                 onClick={() => setStatusFilter('OPEN')}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer ${
-                  statusFilter === 'OPEN'
-                    ? 'bg-[#2E7D32] text-white'
-                    : 'bg-white border border-[#E2E8E0] text-[#4E5C53] hover:text-[#18261E]'
-                }`}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer ${statusFilter === 'OPEN'
+                  ? 'bg-[#2E7D32] text-white'
+                  : 'bg-white border border-[#E2E8E0] text-[#4E5C53] hover:text-[#18261E]'
+                  }`}
               >
                 In Review ({doubtsList.filter((d) => d.status === 'OPEN').length})
               </button>
@@ -326,12 +397,12 @@ export function LearnerDoubtsView({
           {/* Doubt Cards List */}
           {filteredDoubts.length === 0 ? (
             <div className="bg-white rounded-3xl border border-[#E2E8E0] p-10 text-center space-y-3">
-              <Sparkles className="w-10 h-10 text-[#4E5C53] mx-auto opacity-40" />
+              <HelpCircle className="w-10 h-10 text-[#4E5C53] mx-auto opacity-40" />
               <h3 className="text-base font-bold text-[#18261E]">
                 No doubts in this category
               </h3>
               <p className="text-xs text-[#4E5C53] max-w-sm mx-auto">
-                Have a question while watching video lectures? Post it on the left to receive solutions from certified educators.
+                Have a question for a human mentor? Submit it on the left to route it to approved volunteer or institution educators.
               </p>
             </div>
           ) : (
@@ -399,6 +470,7 @@ export function LearnerDoubtsView({
           )}
         </div>
       </div>
+      )}
     </div>
   );
 }

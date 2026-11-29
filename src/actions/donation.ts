@@ -3,13 +3,16 @@
 import { prisma } from '@/lib/db/prisma';
 import { getCurrentUser } from '@/lib/auth/session';
 import { sendNotification } from '@/lib/notifications/service';
-import { DonationStatus, NeedStatus } from '@prisma/client';
+import { DonationStatus, NeedStatus, UserRole } from '@prisma/client';
 import { revalidatePath } from 'next/cache';
 
 export async function createDonationAction(formData: FormData) {
   const user = await getCurrentUser();
   if (!user) {
-    return { error: 'Please log in to sponsor educational requirements.' };
+    return { error: 'Please sign in as a Donor to support educational requirements.' };
+  }
+  if (user.role !== UserRole.DONOR && user.role !== UserRole.ADMIN) {
+    return { error: 'Only Donor accounts can pledge item sponsorships.' };
   }
 
   const needId = formData.get('needId') as string;

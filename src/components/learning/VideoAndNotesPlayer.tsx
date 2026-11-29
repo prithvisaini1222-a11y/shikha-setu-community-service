@@ -38,6 +38,11 @@ import {
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { ReportVideoModal } from './ReportVideoModal';
+import { UnifiedYouTubePlayer, extractYouTubeVideoId } from './UnifiedYouTubePlayer';
+import { AITutorChat } from './AITutorChat';
+import { buildAskSetuHref, saveActiveLearningContext } from '@/lib/ai/active-context';
+import { trackVideoProgressAction } from '@/actions/learning';
+import { AIDoubtContext, PracticeQuestionContext } from '@/lib/ai/types';
 
 interface VideoAndNotesPlayerProps {
   lesson: any;
@@ -120,9 +125,52 @@ export function VideoAndNotesPlayer({
     return () => clearInterval(interval);
   }, [quizResult]);
 
-  // Doubt state
+  // Doubt & Tutor state
   const [doubtText, setDoubtText] = useState('');
   const [doubtSuccess, setDoubtSuccess] = useState(false);
+  const [aiPrefillPrompt, setAiPrefillPrompt] = useState('');
+  const [aiPracticeContext, setAiPracticeContext] = useState<PracticeQuestionContext | undefined>(undefined);
+  const [showHumanMentorForm, setShowHumanMentorForm] = useState(false);
+
+  const activeYoutubeId = extractYouTubeVideoId(selectedVideoId || lesson.videoUrl) || undefined;
+  const activeVideoRecord = relatedVideos.find(
+    (v: any) => v.id === selectedVideoId || v.youtubeVideoId === activeYoutubeId || v.youtubeVideoId === selectedVideoId
+  );
+  const classNum = lesson.chapter?.subject?.class?.classNumber || 8;
+  const subjectName = lesson.chapter?.subject?.name || 'Subject';
+
+  useEffect(() => {
+    saveActiveLearningContext({
+      chapterId: lesson.chapterId,
+      subjectId: lesson.chapter?.subjectId,
+      lessonId: lesson.id,
+      videoId: activeVideoRecord?.id || activeYoutubeId,
+      mode: 'CURRENT_LECTURE',
+      backUrl: `/learn/lesson/${lesson.id}${selectedVideoId ? `?v=${encodeURIComponent(selectedVideoId)}` : ''}`,
+    });
+  }, [lesson.id, lesson.chapterId, lesson.chapter?.subjectId, activeVideoRecord?.id, activeYoutubeId, selectedVideoId]);
+
+  const lessonAiContext: AIDoubtContext = {
+    studentClass: classNum,
+    board: 'CBSE',
+    academicSession: '2026-27',
+    subjectId: lesson.chapter?.subjectId,
+    subject: subjectName,
+    textbookEdition: 'NCERT 2026-27',
+    chapterId: lesson.chapterId,
+    chapterNumber: lesson.chapter?.chapterNumber || 1,
+    chapterTitle: lesson.chapter?.title || lesson.title,
+    topicTitle: lesson.topic?.name || undefined,
+    lessonId: lesson.id,
+    lectureVideoId: activeVideoRecord?.id || activeYoutubeId,
+    youtubeVideoId: activeYoutubeId,
+    videoUrl: lesson.videoUrl,
+    lectureTitle: activeVideoRecord?.title || lesson.title,
+    lectureNumber: lesson.lessonNumber || 1,
+    contextMode: 'CURRENT_LECTURE',
+    language: 'English',
+    practiceQuestion: aiPracticeContext,
+  };
 
   // Parse objectives
   let objectives: string[] = [];
@@ -241,23 +289,23 @@ export function VideoAndNotesPlayer({
         {/* TAB 1: VIDEO LESSON */}
         {activeTab === 'video' && (
           <div className="space-y-6 animate-fade-in">
-            {/* Embedded Video Player with Skeleton Loading Fallback (Requirement 32) */}
+            {/* Unified YouTube Player with Poster, Loading, Error Fallback, and Playback Progress */}
             <div className="bg-[#18261E] rounded-[16px] overflow-hidden aspect-video shadow-xs border border-[#E2E8E0] relative">
-              {!videoLoaded && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#18261E] text-[#9CA3AF] space-y-3">
-                  <div className="w-10 h-10 rounded-full border-2 border-[#2E7D4E] border-t-transparent animate-spin" />
-                  <span className="text-xs font-semibold text-[#E2E8E0]">Loading Video Stream...</span>
-                </div>
-              )}
-              <iframe
-                src={activeEmbedUrl}
+              <UnifiedYouTubePlayer
+                videoId={extractYouTubeVideoId(selectedVideoId || lesson.videoUrl) || lesson.id}
+                youtubeIdOrUrl={selectedVideoId || lesson.videoUrl}
                 title={lesson.title}
-                onLoad={() => setVideoLoaded(true)}
-                className={`w-full h-full border-0 transition-opacity duration-500 ${
-                  videoLoaded ? 'opacity-100' : 'opacity-0'
-                }`}
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                allowFullScreen
+                duration={`${lesson.durationMinutes || 15}m`}
+                autoPlay={Boolean(selectedVideoId)}
+                onProgress={(ev) => {
+                  trackVideoProgressAction({
+                    videoId: ev.videoId,
+                    progressPercentage: ev.progressPercentage,
+                    watchTimeSeconds: ev.watchTimeSeconds,
+                    lastPositionSeconds: ev.lastPositionSeconds,
+                    completed: ev.completed,
+                  }).catch(() => {});
+                }}
               />
             </div>
 
@@ -598,6 +646,28 @@ export function VideoAndNotesPlayer({
                         <p className="text-[#18261E] leading-relaxed pt-1">
                           <strong>Explanation:</strong> {result.explanation}
                         </p>
+                        <div className="pt-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAiPracticeContext({
+                                questionId: q.id,
+                                questionText: q.questionText,
+                                attemptedAnswer: practiceAnswers[q.id]?.selected,
+                                correctAnswer: result.correctAnswer || q.correctAnswer,
+                                isCorrect: result.isCorrect,
+                              });
+                              setAiPrefillPrompt(
+                                `Help me understand this question: "${q.questionText}". I selected "${practiceAnswers[q.id]?.selected}". Can you explain step by step why "${result.correctAnswer || q.correctAnswer}" is right?`
+                              );
+                              setActiveTab('doubt');
+                            }}
+                            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#2E7D4E] hover:underline cursor-pointer"
+                          >
+                            <MessageSquare className="w-3.5 h-3.5" />
+                            <span>Ask Setu about this question</span>
+                          </button>
+                        </div>
                       </div>
                     )}
                   </div>
@@ -796,49 +866,82 @@ export function VideoAndNotesPlayer({
           </div>
         )}
 
-        {/* TAB 5: ASK A DOUBT */}
+        {/* TAB 5: ASK SETU (UNIFIED AI TUTOR + OPTIONAL VOLUNTEER MENTOR QUEUE) */}
         {activeTab === 'doubt' && (
-          <div className="bg-white p-6 sm:p-8 rounded-[16px] border border-[#E2E8E0] shadow-xs space-y-6 card-interactive animate-fade-in">
-            <div className="space-y-1 border-b border-[#E2E8E0] pb-4">
-              <h3 className="text-base font-bold text-[#243247]">Ask an Academic Doubt</h3>
-              <p className="text-xs text-[#667085]">
-                Child-Safe Channel: Questions are directly routed to approved volunteer educators and institution coordinators.
-              </p>
+          <div className="space-y-4 animate-fade-in">
+            <div className="h-[640px]">
+              <AITutorChat
+                initialContext={lessonAiContext}
+                prefilledPrompt={aiPrefillPrompt}
+                showFullPageLink={true}
+                className="h-full"
+              />
             </div>
 
-            {doubtSuccess ? (
-              <div className="p-4 rounded-[12px] bg-[#EBF5EE] border border-[#C6E6CD] text-[#367757] text-xs space-y-1 animate-check-pop">
-                <p className="font-bold flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4 text-[#2E7D4E]" />
-                  <span>Doubt Submitted Successfully!</span>
-                </p>
-                <p>Your volunteer educator has been notified and will answer in your study portal.</p>
-              </div>
-            ) : (
-              <form onSubmit={handleDoubtSubmit} className="space-y-4">
+            {/* Optional Human Volunteer Mentor Queue (Separate from AI) */}
+            <div className="bg-white p-4 rounded-[16px] border border-[#E2E8E0] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <label className="block text-xs font-bold text-[#243247] mb-1">
-                    Describe your question clearly
-                  </label>
-                  <textarea
-                    rows={4}
-                    value={doubtText}
-                    onChange={(e) => setDoubtText(e.target.value)}
-                    placeholder="e.g. In linear equations, why does the sign flip when transferring a negative term across the equal sign?"
-                    className="w-full text-xs p-3 rounded-[10px] border border-[#E2E8E0] bg-white focus:outline-none focus:border-[#2E7D4E] focus:ring-2 focus:ring-[#2E7D4E]/20 text-[#18261E]"
-                  />
-                </div>
-
-                <div className="flex items-center justify-between pt-2">
-                  <span className="text-[11px] text-[#9CA3AF]">
-                    Compliant with POCSO and Child Protection Standards.
+                  <span className="text-xs font-semibold text-[#18261E] block">
+                    Prefer a reply from a human volunteer teacher?
                   </span>
-                  <Button type="submit" size="sm" isLoading={isPending} loadingText="Submitting..." className="bg-[#2E7D4E] hover:bg-[#24663F]" rightIcon={<Send className="w-3.5 h-3.5" />}>
-                    Submit Doubt
-                  </Button>
+                  <span className="text-[11px] text-[#647067]">
+                    Questions submitted here go to approved human volunteer educators, separate from Setu AI.
+                  </span>
                 </div>
-              </form>
-            )}
+                <div className="flex items-center gap-2">
+                  <Link
+                    href={buildAskSetuHref({
+                      chapterId: lesson.chapterId,
+                      lessonId: lesson.id,
+                      videoId: activeVideoRecord?.id || activeYoutubeId,
+                      mode: 'CURRENT_LECTURE',
+                      backUrl: `/learn/lesson/${lesson.id}`,
+                    })}
+                    className="text-xs font-medium text-[#2E7D4E] hover:underline"
+                  >
+                    Open full Ask Setu page
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => setShowHumanMentorForm((p) => !p)}
+                    className="px-3 py-1.5 rounded-lg border border-[#E2E8E0] text-xs font-medium text-[#18261E] hover:bg-[#F4F7F4] cursor-pointer"
+                  >
+                    {showHumanMentorForm ? 'Hide Mentor Form' : 'Ask Volunteer Mentor'}
+                  </button>
+                </div>
+              </div>
+
+              {showHumanMentorForm && (
+                doubtSuccess ? (
+                  <div className="p-3.5 rounded-[12px] bg-[#EBF5EE] border border-[#C6E6CD] text-[#367757] text-xs space-y-1">
+                    <p className="font-bold flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4 text-[#2E7D4E]" />
+                      <span>Doubt Submitted to Volunteer Educators</span>
+                    </p>
+                    <p>An approved volunteer educator will reply in your dashboard doubts list.</p>
+                  </div>
+                ) : (
+                  <form onSubmit={handleDoubtSubmit} className="space-y-3 pt-2 border-t border-[#E2E8E0]">
+                    <textarea
+                      rows={3}
+                      value={doubtText}
+                      onChange={(e) => setDoubtText(e.target.value)}
+                      placeholder="Describe your question for a human volunteer educator..."
+                      className="w-full text-xs p-3 rounded-[10px] border border-[#E2E8E0] bg-[#FAFBF9] focus:outline-none focus:border-[#2E7D4E] text-[#18261E]"
+                    />
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] text-[#647067]">
+                        Child-safe school educator review queue
+                      </span>
+                      <Button type="submit" size="sm" isLoading={isPending} loadingText="Submitting..." className="bg-[#2E7D4E] hover:bg-[#24663F]" rightIcon={<Send className="w-3.5 h-3.5" />}>
+                        Submit to Mentor
+                      </Button>
+                    </div>
+                  </form>
+                )
+              )}
+            </div>
           </div>
         )}
       </div>

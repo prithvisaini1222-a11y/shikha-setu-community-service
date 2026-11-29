@@ -122,7 +122,7 @@ export function LearnerProfileView({
                 Learning Streak:
               </span>
               <span className="font-extrabold text-amber-600">
-                {learnerProfile?.streakDays || 1} Day Active Streak 🔥
+                {learnerProfile?.streakDays || 1} Day Active Streak
               </span>
             </div>
 

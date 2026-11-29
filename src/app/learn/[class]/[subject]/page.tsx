@@ -1,6 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { prisma } from '@/lib/db/prisma';
 import { getCurrentUser } from '@/lib/auth/session';
 import { ArrowLeft } from 'lucide-react';
@@ -20,49 +20,131 @@ export default async function SubjectChaptersPage({
 
   const user = await getCurrentUser();
 
+  // STRICT LEARNER ACCESS CONTROL
+  if (user && user.role === 'LEARNER' && user.classLevel && user.classLevel !== classNumber) {
+    redirect(`/learn/${user.classLevel}?restricted=true&attempted=${classNumber}`);
+  }
+
+  const slugLower = subjectParam.toLowerCase();
+  const isHindiCourseB = slugLower.includes('course-b') || slugLower === 'hin-10b' || slugLower === 'hindi-course-b';
+  const slugCodeMap: Record<string, string> = {
+    'kaushal-bodh': `KB-${classNumber}`,
+    'kaushal-vikas': `KV-${classNumber}`,
+    'arts': `ART-${classNumber}`,
+    'art-education': `ART-${classNumber}`,
+    'physical-education': `PE-${classNumber}`,
+    'physical-education-and-well-being': `PE-${classNumber}`,
+    'information-technology': `IT-${classNumber}`,
+    'computer-applications': `CA-${classNumber}`,
+    'artificial-intelligence': `AI-${classNumber}`,
+  };
+  const mappedCode = slugCodeMap[slugLower];
+  const subjectSearchName = subjectParam.replace(/-/g, ' ');
+
   // Find subject for this specific class
-  const subjectRecord = await prisma.subject.findFirst({
-    where: {
-      class: { classNumber },
-      OR: [
-        { name: { contains: subjectParam.replace(/-/g, ' '), mode: 'insensitive' } },
-        { code: { contains: subjectParam, mode: 'insensitive' } },
-      ],
-    },
-    include: {
-      class: true,
-      chapters: {
-        orderBy: { chapterNumber: 'asc' },
+  let subjectRecord = isHindiCourseB
+    ? await prisma.subject.findFirst({
+        where: {
+          class: { classNumber },
+          OR: [
+            { code: { equals: `HIN-${classNumber}B`, mode: 'insensitive' } },
+            { name: { contains: 'Course B', mode: 'insensitive' } },
+          ],
+        },
         include: {
-          lessons: { orderBy: { lessonNumber: 'asc' } },
-          videos: {
-            where: { isApproved: true },
-            orderBy: { order: 'asc' },
-          },
-          topics: {
-            orderBy: { order: 'asc' },
+          class: true,
+          chapters: {
+            where: { syllabusStatus: 'CURRENT_2026_27' },
+            orderBy: { chapterNumber: 'asc' },
             include: {
-              videos: { where: { isApproved: true }, orderBy: { order: 'asc' } },
+              lessons: { where: { mappingStatus: 'VERIFIED' }, orderBy: { lessonNumber: 'asc' } },
+              videos: {
+                where: {
+                  isApproved: true,
+                  syllabusStatus: 'CURRENT_2026_27',
+                  isPyq: false,
+                  mappingStatus: { in: ['VERIFIED', 'SUPPLEMENTARY'] },
+                },
+                orderBy: { order: 'asc' },
+              },
+              topics: {
+                orderBy: { order: 'asc' },
+                include: {
+                  videos: {
+                    where: {
+                      isApproved: true,
+                      syllabusStatus: 'CURRENT_2026_27',
+                      isPyq: false,
+                      mappingStatus: { in: ['VERIFIED', 'SUPPLEMENTARY'] },
+                    },
+                    orderBy: { order: 'asc' },
+                  },
+                },
+              },
             },
           },
         },
-      },
-    },
-  });
+      })
+    : await prisma.subject.findFirst({
+        where: {
+          class: { classNumber },
+          OR: [
+            ...(mappedCode ? [{ code: { equals: mappedCode, mode: 'insensitive' as const } }] : []),
+            { name: { equals: subjectSearchName, mode: 'insensitive' } },
+            { code: { equals: subjectParam, mode: 'insensitive' } },
+            { name: { contains: subjectSearchName, mode: 'insensitive' } },
+            { code: { contains: subjectParam, mode: 'insensitive' } },
+          ],
+        },
+        include: {
+          class: true,
+          chapters: {
+            where: { syllabusStatus: 'CURRENT_2026_27' },
+            orderBy: { chapterNumber: 'asc' },
+            include: {
+              lessons: { where: { mappingStatus: 'VERIFIED' }, orderBy: { lessonNumber: 'asc' } },
+              videos: {
+                where: {
+                  isApproved: true,
+                  syllabusStatus: 'CURRENT_2026_27',
+                  isPyq: false,
+                  mappingStatus: { in: ['VERIFIED', 'SUPPLEMENTARY'] },
+                },
+                orderBy: { order: 'asc' },
+              },
+              topics: {
+                orderBy: { order: 'asc' },
+                include: {
+                  videos: {
+                    where: {
+                      isApproved: true,
+                      syllabusStatus: 'CURRENT_2026_27',
+                      isPyq: false,
+                      mappingStatus: { in: ['VERIFIED', 'SUPPLEMENTARY'] },
+                    },
+                    orderBy: { order: 'asc' },
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
 
   if (!subjectRecord) {
-    // Fallback: search available subjects for this class
+    // Fallback: search available current subjects for this class
     const fallbackClass = await prisma.class.findUnique({
       where: { classNumber },
       include: {
         subjects: {
           include: {
-            chapters: true,
+            chapters: { where: { syllabusStatus: 'CURRENT_2026_27' } },
           },
         },
       },
     });
-    if (!fallbackClass || fallbackClass.subjects.length === 0) notFound();
+    const activeSubjects = (fallbackClass?.subjects || []).filter((s) => s.chapters.length > 0);
+    if (!fallbackClass || activeSubjects.length === 0) notFound();
     return (
       <div className="min-h-screen bg-[#FAF8F5] p-8">
         <div className="max-w-4xl mx-auto space-y-6">
@@ -71,10 +153,10 @@ export default async function SubjectChaptersPage({
           </Link>
           <h1 className="text-xl font-bold text-[#18261E]">Please select from available subjects in Class {classNumber}:</h1>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {fallbackClass.subjects.map((s) => (
+            {activeSubjects.map((s) => (
               <Link
                 key={s.id}
-                href={`/learn/${classNumber}/${s.name.toLowerCase().replace(/[^a-z0-9]/g, '-')}`}
+                href={`/learn/${classNumber}/${s.code.startsWith('HIN-') && s.code.endsWith('B') ? 'hindi-course-b' : s.name.toLowerCase().replace(/[^a-z0-9]/g, '-')}`}
                 className="p-4 bg-white rounded-2xl border border-[#E2E8E0] hover:border-[#2E7D32] font-semibold text-[#18261E] text-sm transition-all"
               >
                 {s.name} ({s.chapters.length} Chapters)
@@ -85,6 +167,25 @@ export default async function SubjectChaptersPage({
       </div>
     );
   }
+
+  const [pyqVideos, subjectOverviewVideos] = await Promise.all([
+    classNumber === 10
+      ? prisma.learningVideo.findMany({
+          where: { subjectId: subjectRecord.id, isPyq: true, isApproved: true },
+          orderBy: [{ examYear: 'desc' }, { title: 'asc' }],
+        })
+      : [],
+    prisma.learningVideo.findMany({
+      where: {
+        subjectId: subjectRecord.id,
+        chapterId: null,
+        isPyq: false,
+        mappingStatus: 'SUPPLEMENTARY',
+        isApproved: true,
+      },
+      orderBy: { order: 'asc' },
+    }),
+  ]);
 
   // Fetch actual learner progress for this subject
   let progressPercentage = 0;
@@ -118,28 +219,37 @@ export default async function SubjectChaptersPage({
         }),
       ]);
 
-      completedVideoIds = videoProgressRecords
-        .filter((r) => r.completed || r.progressPercentage >= 90)
-        .map((r) => r.videoId);
-
-      const totalLessons = subjectRecord.chapters.reduce((acc, c) => acc + c.lessons.length, 0);
-      const completedLessons = lessonProgressRecords.filter(
-        (lp) => lp.isCompleted && subjectChapterIds.has(lp.lesson.chapterId)
-      ).length;
-
-      const totalVideos = subjectRecord.chapters.reduce(
-        (acc, c) => acc + c.videos.length + c.topics.reduce((tAcc, t) => tAcc + t.videos.length, 0),
-        0
+      completedVideoIds = Array.from(
+        new Set(
+          videoProgressRecords
+            .filter((r) => r.completed || r.progressPercentage >= 85)
+            .flatMap((r) => [r.videoId, r.video?.youtubeVideoId].filter(Boolean) as string[])
+        )
       );
-      const completedVids = videoProgressRecords.filter(
-        (vp) => (vp.completed || vp.progressPercentage >= 90) && vp.video?.chapterId && subjectChapterIds.has(vp.video.chapterId)
-      ).length;
 
-      const totalItems = totalLessons + totalVideos;
-      const completedItems = completedLessons + completedVids;
-
-      if (totalItems > 0) {
-        progressPercentage = Math.round((completedItems / totalItems) * 100);
+      const verifiedVidSet = new Set<string>();
+      subjectRecord.chapters.forEach((c) => {
+        c.videos
+          .filter((v) => v.mappingStatus === 'VERIFIED' && !v.isPyq)
+          .forEach((v) => verifiedVidSet.add(v.youtubeVideoId));
+        c.topics.forEach((t) =>
+          t.videos
+            .filter((v) => v.mappingStatus === 'VERIFIED' && !v.isPyq)
+            .forEach((v) => verifiedVidSet.add(v.youtubeVideoId))
+        );
+      });
+      const completedVerifiedSet = new Set(
+        videoProgressRecords
+          .filter(
+            (vp) =>
+              (vp.completed || vp.progressPercentage >= 85) &&
+              vp.video?.youtubeVideoId &&
+              verifiedVidSet.has(vp.video.youtubeVideoId)
+          )
+          .map((vp) => vp.video.youtubeVideoId)
+      );
+      if (verifiedVidSet.size > 0) {
+        progressPercentage = Math.round((completedVerifiedSet.size / verifiedVidSet.size) * 100);
       }
 
       // Find recent lecture
@@ -174,6 +284,8 @@ export default async function SubjectChaptersPage({
       progressPercentage={progressPercentage}
       recentLecture={recentLecture}
       completedVideoIds={completedVideoIds}
+      pyqVideos={pyqVideos}
+      subjectOverviewVideos={subjectOverviewVideos}
     />
   );
 }

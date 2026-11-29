@@ -86,8 +86,46 @@ export default async function TeachPage() {
           </div>
         </div>
 
-        {/* Interactive Teach For A Day Matching Section */}
-        <TeachMatcherForm openNeeds={openNeeds} volunteerProfile={volunteerProfile} />
+        {/* Interactive Teach For A Day Matching Section — Auth & Role Gated */}
+        {user && (user.role === 'VOLUNTEER' || user.role === 'ADMIN') ? (
+          <TeachMatcherForm openNeeds={openNeeds} volunteerProfile={volunteerProfile} />
+        ) : (
+          <div className="bg-white p-6 sm:p-8 rounded-[16px] border border-[#E2E8E0] shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1 max-w-xl">
+              <h2 className="text-lg font-bold text-[#18261E]">
+                {user ? 'Volunteer Teacher Account Required' : 'Ready to Teach for a Day?'}
+              </h2>
+              <p className="text-xs sm:text-sm text-[#4E5C53]">
+                {user
+                  ? 'You are currently signed in with another role. Only Volunteer Teacher accounts can schedule classroom teaching sessions.'
+                  : 'Create your free Volunteer / Teacher account or sign in to select a teaching slot and connect with verified classrooms.'}
+              </p>
+            </div>
+            {!user ? (
+              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                <Link
+                  href="/auth/register?role=volunteer&redirect=/teach"
+                  className="px-4 py-2.5 rounded-xl bg-[#2E7D4E] hover:bg-[#24663F] text-white text-xs font-semibold transition-colors"
+                >
+                  Join as Volunteer Teacher
+                </Link>
+                <Link
+                  href="/auth/login?redirect=/teach"
+                  className="px-4 py-2.5 rounded-xl border border-[#D4DFD5] bg-[#FAFBF9] hover:bg-white text-[#18261E] text-xs font-semibold transition-colors"
+                >
+                  Already have an account? Sign In
+                </Link>
+              </div>
+            ) : (
+              <Link
+                href={`/dashboard/${user.role.toLowerCase()}`}
+                className="px-4 py-2.5 rounded-xl bg-[#2E7D4E] text-white text-xs font-semibold shrink-0"
+              >
+                Return to Your Workspace
+              </Link>
+            )}
+          </div>
+        )}
 
         {/* Upcoming Approved Sessions Link Banner */}
         <div className="bg-white p-6 rounded-[16px] border border-[#E2E8E0] shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">

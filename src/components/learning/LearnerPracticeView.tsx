@@ -131,10 +131,16 @@ export function LearnerPracticeView({
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="px-3.5 py-1.5 rounded-xl bg-[#FAFBF9] border border-[#E2E8E0] text-xs font-bold text-[#18261E]">
               {quizzes.length} Diagnostic Quizzes Available
             </span>
+            <a
+              href="/learner/practice"
+              className="px-4 py-1.5 rounded-xl bg-[#2E7D4E] hover:bg-[#24663F] text-white text-xs font-semibold transition-colors inline-flex items-center gap-1.5"
+            >
+              Open Full Practice Portal →
+            </a>
           </div>
         </div>
       </div>

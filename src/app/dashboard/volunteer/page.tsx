@@ -7,7 +7,7 @@ import { VolunteerDashboardClient } from '@/components/volunteer/VolunteerDashbo
 export const dynamic = 'force-dynamic';
 
 export default async function VolunteerDashboardPage() {
-  const user = await requireRole(UserRole.VOLUNTEER);
+  const user = await requireRole(UserRole.VOLUNTEER, 'Volunteer Portal');
 
   let volunteer = await prisma.volunteer.findFirst({
     where: { userId: user.id },
@@ -28,7 +28,16 @@ export default async function VolunteerDashboardPage() {
   });
 
   if (!volunteer) {
-    volunteer = await prisma.volunteer.findFirst({
+    volunteer = await prisma.volunteer.create({
+      data: {
+        userId: user.id,
+        fullName: user.name || 'Volunteer Teacher',
+        skills: 'Mathematics, Mentoring',
+        subjects: 'Mathematics',
+        classes: '6,7,8',
+        availability: 'Weekends',
+        mode: 'online',
+      },
       include: {
         requests: { include: { need: { include: { institution: true } } } },
         sessions: { include: { institution: true } },

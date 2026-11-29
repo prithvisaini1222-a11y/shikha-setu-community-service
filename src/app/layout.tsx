@@ -3,7 +3,9 @@ import { Inter } from 'next/font/google';
 import './globals.css';
 import { getCurrentUser } from '@/lib/auth/session';
 import { Navbar } from '@/components/shared/Navbar';
+import { AccessDeniedBanner } from '@/components/shared/AccessDeniedBanner';
 import { Footer } from '@/components/shared/Footer';
+import { ScrollBehaviorManager } from '@/components/shared/ScrollBehaviorManager';
 
 const inter = Inter({
   variable: '--font-inter',
@@ -11,13 +13,13 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: 'ShikshaSetu — Connect. Teach. Give. Empower.',
+  title: 'ShikshaSetu — Learn. Teach. Support.',
   description:
-    'ShikshaSetu connects verified Child Care Institutions with volunteers, educators and donors to provide structured learning, teaching support and educational resources.',
+    'ShikshaSetu connects students, volunteer educators, and donors to provide structured Class 6–10 learning, teaching support, and classroom resources.',
   openGraph: {
-    title: 'ShikshaSetu — Connect. Teach. Give. Empower.',
+    title: 'ShikshaSetu — Learn. Teach. Support.',
     description:
-      'ShikshaSetu connects verified Child Care Institutions with volunteers, educators and donors to provide structured learning, teaching support and educational resources.',
+      'ShikshaSetu connects students, volunteer educators, and donors to provide structured Class 6–10 learning, teaching support, and classroom resources.',
     type: 'website',
   },
 };
@@ -34,7 +36,9 @@ export default async function RootLayout({
   return (
     <html lang="en" className={`${inter.variable} h-full antialiased font-sans`}>
       <body className="min-h-full flex flex-col bg-[#F8F7F2] text-[#25352B] selection:bg-[#4F9D69] selection:text-white">
+        <ScrollBehaviorManager />
         <Navbar currentUser={currentUser} />
+        <AccessDeniedBanner />
         <main className="flex-1 page-entrance">{children}</main>
         <Footer />
       </body>

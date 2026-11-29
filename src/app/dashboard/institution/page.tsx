@@ -7,19 +7,23 @@ import { InstitutionDashboardClient } from '@/components/institution/Institution
 export const dynamic = 'force-dynamic';
 
 export default async function InstitutionDashboardPage() {
-  const user = await requireRole(UserRole.INSTITUTION);
+  const user = await requireRole(UserRole.INSTITUTION, 'Institution Portal');
 
-  // Find or fallback to primary institution
-  let institution = await prisma.institution.findFirst({
+  const institution = await prisma.institution.findFirst({
     where: { userId: user.id },
   });
 
   if (!institution) {
-    institution = await prisma.institution.findFirst();
-  }
-
-  if (!institution) {
-    return <div className="p-8">Institution not configured. Please run seed.</div>;
+    return (
+      <div className="min-h-[70vh] bg-[#F8FAF8] flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-white rounded-2xl border border-[#E2E8E0] p-6 text-center space-y-2 shadow-xs">
+          <h1 className="text-lg font-bold text-[#18261E]">Institution Workspace Managed</h1>
+          <p className="text-xs text-[#4E5C53]">
+            This Institution account does not have an assigned institution profile yet. Contact a ShikshaSetu administrator to complete onboarding.
+          </p>
+        </div>
+      </div>
+    );
   }
 
   const [needs, volunteerRequests, sessions, donations, doubts, learners] = await Promise.all([

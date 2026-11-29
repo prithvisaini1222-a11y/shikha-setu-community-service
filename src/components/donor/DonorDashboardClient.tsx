@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Image from 'next/image';
+import { useSearchParams } from 'next/navigation';
 import { Badge, Button, ProgressBar } from '@/components/ui/atoms';
 import { CountUp } from '@/components/ui/CountUp';
 import { SponsorNeedModal } from '@/components/donations/SponsorNeedModal';
@@ -37,9 +38,22 @@ export function DonorDashboardClient({
   donations,
   availableNeeds,
 }: DonorDashboardClientProps) {
+  const searchParams = useSearchParams();
   const [activeTab, setActiveTab] = useState<
     'overview' | 'explore' | 'donations' | 'impact' | 'saved' | 'profile'
   >('overview');
+
+  useEffect(() => {
+    const tab = searchParams.get('tab');
+    if (tab === 'history') {
+      setActiveTab('donations');
+    } else if (
+      tab &&
+      ['overview', 'explore', 'donations', 'impact', 'saved', 'profile'].includes(tab)
+    ) {
+      setActiveTab(tab as any);
+    }
+  }, [searchParams]);
 
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [urgencyFilter, setUrgencyFilter] = useState('ALL');
@@ -158,11 +172,10 @@ export function DonorDashboardClient({
                   key={item.id}
                   type="button"
                   onClick={() => setActiveTab(item.id as any)}
-                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                    isActive
-                      ? 'bg-[#EEF7F0] text-[#1B4D2F] font-bold shadow-2xs'
-                      : 'text-[#4E5C53] hover:bg-[#FAFBF9] hover:text-[#18261E]'
-                  }`}
+                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${isActive
+                    ? 'bg-[#EEF7F0] text-[#1B4D2F] font-bold shadow-2xs'
+                    : 'text-[#4E5C53] hover:bg-[#FAFBF9] hover:text-[#18261E]'
+                    }`}
                 >
                   <div className="flex items-center gap-2.5">
                     <Icon className={`w-4 h-4 ${isActive ? 'text-[#2E7D4E]' : 'text-[#8E9990]'}`} />
@@ -170,11 +183,10 @@ export function DonorDashboardClient({
                   </div>
                   {item.count !== undefined && item.count > 0 && (
                     <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                        isActive
-                          ? 'bg-white text-[#1B4D2F] border border-[#78B98A]/30'
-                          : 'bg-[#FAFBF9] text-[#647067] border border-[#E2E8E0]'
-                      }`}
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${isActive
+                        ? 'bg-white text-[#1B4D2F] border border-[#78B98A]/30'
+                        : 'bg-[#FAFBF9] text-[#647067] border border-[#E2E8E0]'
+                        }`}
                     >
                       {item.count}
                     </span>
@@ -335,9 +347,8 @@ export function DonorDashboardClient({
                             <button
                               type="button"
                               onClick={() => toggleSaveNeed(need.id)}
-                              className={`p-1 rounded-md transition-colors ${
-                                isSaved ? 'text-[#2E7D4E]' : 'text-[#8E9990] hover:text-[#18261E]'
-                              }`}
+                              className={`p-1 rounded-md transition-colors ${isSaved ? 'text-[#2E7D4E]' : 'text-[#8E9990] hover:text-[#18261E]'
+                                }`}
                             >
                               <Bookmark className="w-4 h-4 fill-current" />
                             </button>
@@ -417,11 +428,10 @@ export function DonorDashboardClient({
                           <div className="flex items-center gap-2">
                             <strong className="text-sm text-[#18261E]">{d.itemDescription}</strong>
                             <span
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                isVerified
-                                  ? 'bg-[#EEF7F0] text-[#1B4D2F] border border-[#78B98A]/30'
-                                  : 'bg-[#FEF9ED] text-[#8C6013] border border-[#FDE5A9]'
-                              }`}
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${isVerified
+                                ? 'bg-[#EEF7F0] text-[#1B4D2F] border border-[#78B98A]/30'
+                                : 'bg-[#FEF9ED] text-[#8C6013] border border-[#FDE5A9]'
+                                }`}
                             >
                               {d.status}
                             </span>

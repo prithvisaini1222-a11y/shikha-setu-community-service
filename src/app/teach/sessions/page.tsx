@@ -1,16 +1,26 @@
 import React from 'react';
 import Link from 'next/link';
+import { UserRole } from '@prisma/client';
 import { prisma } from '@/lib/db/prisma';
-import { getCurrentUser } from '@/lib/auth/session';
+import { requireRole } from '@/lib/auth/session';
 import { VirtualClassroomRoom } from '@/components/volunteer/VirtualClassroomRoom';
 import { ArrowLeft } from 'lucide-react';
 
 export const dynamic = 'force-dynamic';
 
 export default async function TeachSessionsPage() {
-  const user = await getCurrentUser();
+  const user = await requireRole(
+    [UserRole.VOLUNTEER, UserRole.INSTITUTION, UserRole.ADMIN],
+    'Teaching Sessions'
+  );
 
   const sessions = await prisma.session.findMany({
+    where:
+      user.role === UserRole.VOLUNTEER && user.volunteerId
+        ? { volunteerId: user.volunteerId }
+        : user.role === UserRole.INSTITUTION && user.institutionId
+        ? { institutionId: user.institutionId }
+        : undefined,
     include: {
       institution: true,
       volunteer: true,

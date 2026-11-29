@@ -123,10 +123,8 @@ export default async function HomePage() {
                 <Link
                   href={
                     currentUser
-                      ? currentUser.role === 'LEARNER'
-                        ? '/dashboard/learner'
-                        : `/dashboard/${currentUser.role.toLowerCase()}`
-                      : '/auth/login?redirect=/dashboard/learner'
+                      ? `/dashboard/${currentUser.role.toLowerCase()}`
+                      : '/auth/register?role=learner&redirect=/dashboard/learner'
                   }
                   className="bg-[#4F9D69] hover:bg-[#3E8555] text-white font-bold px-6 py-3.5 rounded-xl text-sm shadow-sm btn-primary-lift inline-flex items-center gap-2 group cursor-pointer"
                 >
@@ -140,8 +138,8 @@ export default async function HomePage() {
                     currentUser
                       ? currentUser.role === 'VOLUNTEER'
                         ? '/dashboard/volunteer'
-                        : '/teach'
-                      : '/auth/login?redirect=/teach'
+                        : `/dashboard/${currentUser.role.toLowerCase()}?accessDenied=1&from=Volunteer%20Portal`
+                      : '/auth/register?role=volunteer&redirect=/dashboard/volunteer'
                   }
                   className="bg-white hover:bg-[#FAFBF9] text-[#25352B] font-bold px-6 py-3.5 rounded-xl text-sm border border-[#E2E8E0] hover:border-[#78B98A] shadow-xs btn-primary-lift inline-flex items-center gap-2 cursor-pointer"
                 >
@@ -179,7 +177,7 @@ export default async function HomePage() {
                     </span>
                   </div>
                   <span className="text-[11px] text-[#647067] font-medium">
-                    Learner • Volunteer • Institution • Donor
+                    Student • Volunteer • Donor
                   </span>
                 </div>
 
@@ -207,6 +205,8 @@ export default async function HomePage() {
               src="/images/education.jpg"
               alt="Children studying together"
               fill
+              priority
+              sizes="(max-width: 768px) 100vw, 33vw"
               className="object-cover img-zoom"
             />
             <div className="absolute inset-0 bg-gradient-to-t from-[#25352B]/85 via-black/20 to-transparent flex flex-col justify-end p-5 text-white">
@@ -223,6 +223,7 @@ export default async function HomePage() {
               src="/images/teaching.jpg"
               alt="Teacher helping students"
               fill
+              sizes="(max-width: 768px) 100vw, 33vw"
               className="object-cover img-zoom"
             />
             <div className="absolute inset-0 bg-gradient-to-t from-[#25352B]/85 via-black/20 to-transparent flex flex-col justify-end p-5 text-white">
@@ -239,6 +240,7 @@ export default async function HomePage() {
               src="/images/donation.jpg"
               alt="Books and digital supplies for children"
               fill
+              sizes="(max-width: 768px) 100vw, 33vw"
               className="object-cover img-zoom"
             />
             <div className="absolute inset-0 bg-gradient-to-t from-[#25352B]/85 via-black/20 to-transparent flex flex-col justify-end p-5 text-white">
@@ -253,7 +255,7 @@ export default async function HomePage() {
       </section>
 
       {/* 4. MAIN SYSTEM FLOW DIAGRAM */}
-      <section className="px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
+      <section id="how-it-works" className="px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto scroll-mt-20">
         <SystemFlowDiagram />
       </section>
 

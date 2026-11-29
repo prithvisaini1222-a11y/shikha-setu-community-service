@@ -1,19 +1,23 @@
 import React from 'react';
-import { requireRole } from '@/lib/auth/session';
+import { requireAdmin } from '@/lib/auth/session';
 import { UserRole } from '@prisma/client';
 import { prisma } from '@/lib/db/prisma';
 import { AdminDashboardClient } from '@/components/admin/AdminDashboardClient';
+import { serializeSafeAdminAccount } from '@/lib/admin/admin-accounts-service';
+import { isSuperAdminRole } from '@/lib/admin/permissions';
 
 export const dynamic = 'force-dynamic';
 
 export default async function AdminDashboardPage() {
-  const user = await requireRole(UserRole.ADMIN);
+  const user = await requireAdmin();
+  const superAdmin = isSuperAdminRole(user.adminRole);
 
   const [
     institutions,
     volunteers,
     users,
     auditLogs,
+    adminActivityLogs,
     chapters,
     videos,
     trustedChannels,
@@ -23,6 +27,7 @@ export default async function AdminDashboardPage() {
     sessions,
     learners,
     classes,
+    rawAdminUsers,
   ] = await Promise.all([
     prisma.institution.findMany({
       include: { user: true },
@@ -39,8 +44,15 @@ export default async function AdminDashboardPage() {
     }),
     prisma.auditLog.findMany({
       orderBy: { createdAt: 'desc' },
-      take: 30,
+      take: 40,
     }),
+    superAdmin
+      ? prisma.auditLog.findMany({
+          where: { entityType: { in: ['AdminAuth', 'AdminUser'] } },
+          orderBy: { createdAt: 'desc' },
+          take: 40,
+        })
+      : Promise.resolve([]),
     prisma.chapter.findMany({
       include: {
         subject: { include: { class: true } },
@@ -84,7 +96,15 @@ export default async function AdminDashboardPage() {
       include: { subjects: { include: { chapters: true } } },
       orderBy: { classNumber: 'asc' },
     }),
+    superAdmin
+      ? prisma.user.findMany({
+          where: { role: UserRole.ADMIN },
+          orderBy: { createdAt: 'asc' },
+        })
+      : Promise.resolve([]),
   ]);
+
+  const managedAdmins = rawAdminUsers.map(serializeSafeAdminAccount);
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
@@ -93,6 +113,16 @@ export default async function AdminDashboardPage() {
         volunteers={volunteers}
         users={users}
         auditLogs={auditLogs}
+        adminActivityLogs={adminActivityLogs}
+        managedAdmins={managedAdmins}
+        currentAdmin={{
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          adminRole: user.adminRole || 'ADMIN',
+          permissions: user.adminPermissions,
+          isSuperAdmin: superAdmin,
+        }}
         chapters={chapters}
         videos={videos}
         trustedChannels={trustedChannels}

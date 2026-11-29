@@ -46,19 +46,30 @@ export function ChapterJourneyRoadmap({
   bookName,
   chapters = [],
   currentChapterNumber = 2,
-  completedChapterNumbers = [1],
-}: ChapterJourneyRoadmapProps) {
+  completedChapterNumbers = [],
+  progressPercentage,
+}: ChapterJourneyRoadmapProps & { progressPercentage?: number }) {
   const [expandedChapterId, setExpandedChapterId] = useState<string | null>(null);
 
   // Active current chapter
   const currentChapter =
     chapters.find((ch) => ch.chapterNumber === currentChapterNumber) || chapters[0];
 
+  const computedChapterProgress =
+    typeof progressPercentage === 'number'
+      ? Math.max(0, Math.min(100, Math.round(progressPercentage)))
+      : chapters.length > 0
+        ? Math.round((completedChapterNumbers.length / chapters.length) * 100)
+        : 0;
+
   const toggleExpand = (id: string) => {
     setExpandedChapterId((prev) => (prev === id ? null : id));
   };
 
-  const subjectSlug = subjectName.toLowerCase().replace(/[^a-z0-9]/g, '-');
+  const subjectSlug =
+    subjectCode.toUpperCase().startsWith('HIN-') && subjectCode.toUpperCase().endsWith('B')
+      ? 'hindi-course-b'
+      : subjectName.toLowerCase().replace(/[^a-z0-9]/g, '-');
 
   return (
     <div className="space-y-10 w-full animate-fade-in">
@@ -101,12 +112,12 @@ export function ChapterJourneyRoadmap({
               <div className="space-y-2 pt-2">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-semibold text-[#18261E]">Chapter Progress</span>
-                  <span className="font-bold text-[#2E7D32]">65% Complete</span>
+                  <span className="font-bold text-[#2E7D32]">{computedChapterProgress}% Complete</span>
                 </div>
                 <div className="w-full bg-[#E2E8E0] h-2.5 rounded-full overflow-hidden">
                   <div
                     className="bg-gradient-to-r from-[#4CAF50] to-[#2E7D32] h-full rounded-full transition-all duration-500"
-                    style={{ width: '65%' }}
+                    style={{ width: `${computedChapterProgress}%` }}
                   />
                 </div>
               </div>

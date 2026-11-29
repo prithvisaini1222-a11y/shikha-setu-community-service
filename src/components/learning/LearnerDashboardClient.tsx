@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { updateLearnerClassAction } from '@/actions/learning';
 import { VisualClassSelection } from './VisualClassSelection';
 import { LearnerCollapsibleSidebar } from './LearnerCollapsibleSidebar';
@@ -50,7 +50,10 @@ interface LearnerDashboardClientProps {
   upcomingSessions?: any[];
   doubts?: DoubtItem[];
   quizzes?: QuizItem[];
+  pyqVideosBySubject?: Record<string, any[]>;
+  overviewVideosBySubject?: Record<string, any[]>;
   initialShowSelection?: boolean;
+  initialSection?: string;
 }
 
 export function LearnerDashboardClient({
@@ -69,14 +72,25 @@ export function LearnerDashboardClient({
   upcomingSessions = [],
   doubts = [],
   quizzes = [],
+  pyqVideosBySubject = {},
+  overviewVideosBySubject = {},
   initialShowSelection = false,
+  initialSection = 'my-learning',
 }: LearnerDashboardClientProps) {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [currentClass, setCurrentClass] = useState<number>(initialClass);
   const [showClassSelection, setShowClassSelection] = useState<boolean>(initialShowSelection);
   const [isUpdating, setIsUpdating] = useState<boolean>(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
-  const [activeSection, setActiveSection] = useState<string>('my-learning');
+  const [activeSection, setActiveSection] = useState<string>(initialSection || 'my-learning');
+
+  useEffect(() => {
+    const sec = searchParams.get('section');
+    if (sec) {
+      setActiveSection(sec);
+    }
+  }, [searchParams]);
 
   // Currently selected subject for direct learning workspace
   const [activeSubject, setActiveSubject] = useState<SubjectItem | null>(null);
@@ -96,16 +110,18 @@ export function LearnerDashboardClient({
     router.refresh();
   };
 
-  // Convert subjects to SubjectItem format
-  const formattedSubjects: SubjectItem[] = subjects.map((s) => ({
-    id: s.id,
-    name: s.name,
-    code: s.code,
-    bookName: s.bookName,
-    description: s.description,
-    chapters: s.chapters || [],
-    color: s.color,
-  }));
+  // Convert active current-syllabus subjects to SubjectItem format (exclude archived empty subjects like HIN-9B)
+  const formattedSubjects: SubjectItem[] = subjects
+    .filter((s) => s.chapters && s.chapters.some((ch: any) => ch.syllabusStatus !== 'PREVIOUS_EDITION'))
+    .map((s) => ({
+      id: s.id,
+      name: s.name,
+      code: s.code,
+      bookName: s.bookName,
+      description: s.description,
+      chapters: (s.chapters || []).filter((ch: any) => ch.syllabusStatus !== 'PREVIOUS_EDITION'),
+      color: s.color,
+    }));
 
   // Handle Continue Learning CTA click
   const handleContinueLearning = () => {
@@ -197,6 +213,8 @@ export function LearnerDashboardClient({
               progressPercentage={progressMap[activeSubject.name] || 0}
               recentLecture={recentLecture}
               completedVideoIds={completedVideoIds}
+              pyqVideos={pyqVideosBySubject[activeSubject.id] || []}
+              subjectOverviewVideos={overviewVideosBySubject[activeSubject.id] || []}
               onBackToSubjects={() => setActiveSubject(null)}
             />
           ) : (
@@ -235,7 +253,7 @@ export function LearnerDashboardClient({
                   <div className="flex items-center gap-3 bg-[#FAFBF9] p-3.5 rounded-2xl border border-[#E2E8E0] shrink-0">
                     <div className="text-center px-3 border-r border-[#E2E8E0]">
                       <span className="text-2xl font-black text-[#18261E] block">
-                        {subjects.length || 6}
+                        {formattedSubjects.length}
                       </span>
                       <span className="text-[10px] font-bold text-[#4E5C53] uppercase tracking-wider">
                         Subjects
@@ -243,7 +261,7 @@ export function LearnerDashboardClient({
                     </div>
                     <div className="text-center px-3">
                       <span className="text-2xl font-black text-[#2E7D32] block">
-                        {subjects.reduce((acc, s) => acc + (s.chapters?.length || 0), 0) || 48}
+                        {formattedSubjects.reduce((acc, s) => acc + (s.chapters?.length || 0), 0)}
                       </span>
                       <span className="text-[10px] font-bold text-[#4E5C53] uppercase tracking-wider">
                         Chapters

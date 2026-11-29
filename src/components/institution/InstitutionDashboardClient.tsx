@@ -675,7 +675,7 @@ export function InstitutionDashboardClient({
 
                       <div className="col-span-3 space-y-0.5 text-[11px]">
                         <span className="font-semibold text-[#18261E] block">
-                          {lrn.streakDays || 1} Days Active 🔥
+                          {lrn.streakDays || 1} Days Active
                         </span>
                         <span className="text-[#4E5C53]">
                           {lrn.quizAttempts?.length || 0} Quizzes Completed
