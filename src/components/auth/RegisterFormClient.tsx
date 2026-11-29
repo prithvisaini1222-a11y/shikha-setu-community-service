@@ -16,7 +16,11 @@ import {
   GoogleSignInButton,
 } from '@/components/auth/GoogleSignInButton';
 import { joinImages } from '@/lib/auth/auth-carousel-images';
-import { getFirebaseAuth, getFriendlyFirebaseAuthError } from '@/lib/firebase/client';
+import {
+  getFirebaseAuth,
+  getFriendlyFirebaseAuthError,
+  isFirebaseClientConfigured,
+} from '@/lib/firebase/client';
 import {
   ArrowRight,
   BookOpen,
@@ -469,18 +473,22 @@ export function RegisterFormClient({
                 <ArrowRight className="w-4 h-4" />
               </button>
 
-              <div className="relative flex items-center py-0.5">
-                <div className="grow border-t border-[#E2E8E0]" />
-                <span className="px-3 text-[11px] font-medium text-[#8E9990]">or</span>
-                <div className="grow border-t border-[#E2E8E0]" />
-              </div>
+              {isFirebaseClientConfigured() && (
+                <>
+                  <div className="relative flex items-center py-0.5">
+                    <div className="grow border-t border-[#E2E8E0]" />
+                    <span className="px-3 text-[11px] font-medium text-[#8E9990]">or</span>
+                    <div className="grow border-t border-[#E2E8E0]" />
+                  </div>
 
-              <GoogleSignInButton
-                label="Continue with Google"
-                disabled={isPending}
-                onSuccess={handleGoogleRegister}
-                onError={(msg) => setError(msg)}
-              />
+                  <GoogleSignInButton
+                    label="Continue with Google"
+                    disabled={isPending}
+                    onSuccess={handleGoogleRegister}
+                    onError={(msg) => setError(msg)}
+                  />
+                </>
+              )}
 
               <p className="text-[11px] text-[#5B6B60] text-center">
                 By creating an account, you agree to our{' '}

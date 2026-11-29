@@ -35,9 +35,18 @@ export async function loginAction(formData: FormData) {
     return { error: result.error.issues?.[0]?.message || 'Invalid credentials' };
   }
 
-  const user = await prisma.user.findUnique({
-    where: { email },
-  });
+  let user;
+  try {
+    user = await prisma.user.findUnique({
+      where: { email },
+    });
+  } catch (err) {
+    console.error('Login DB error:', err);
+    return {
+      error:
+        'Database connection unavailable. On Vercel/production, connect a cloud PostgreSQL DATABASE_URL in Environment Variables.',
+    };
+  }
 
   if (!user) {
     return { error: 'Invalid email or password.' };
@@ -79,23 +88,31 @@ export async function loginAction(formData: FormData) {
 }
 
 export async function adminLoginAction(formData: FormData) {
-  const res = await authenticateAdminUser({
-    email: (formData.get('email') as string) || '',
-    password: (formData.get('password') as string) || '',
-    redirectUrl: (formData.get('redirectUrl') as string) || '',
-  });
+  try {
+    const res = await authenticateAdminUser({
+      email: (formData.get('email') as string) || '',
+      password: (formData.get('password') as string) || '',
+      redirectUrl: (formData.get('redirectUrl') as string) || '',
+    });
 
-  if (!res.ok) {
-    return { error: res.error };
+    if (!res.ok) {
+      return { error: res.error };
+    }
+
+    return {
+      success: true,
+      role: res.role,
+      adminRole: res.adminRole,
+      permissions: res.permissions,
+      redirectTo: res.redirectTo,
+    };
+  } catch (err) {
+    console.error('Admin login error:', err);
+    return {
+      error:
+        'Unable to reach the database server. Check your cloud DATABASE_URL in Vercel Environment Variables.',
+    };
   }
-
-  return {
-    success: true,
-    role: res.role,
-    adminRole: res.adminRole,
-    permissions: res.permissions,
-    redirectTo: res.redirectTo,
-  };
 }
 
 export async function completePasswordResetAction(formData: FormData) {
@@ -162,53 +179,62 @@ export async function registerAction(formData: FormData) {
     return { error: parsed.error.issues?.[0]?.message || 'Invalid form input' };
   }
 
-  const existing = await prisma.user.findUnique({ where: { email: parsed.data.email } });
-  if (existing) {
-    return { error: 'An account with this email address already exists. Please sign in instead.' };
-  }
+  let user;
+  try {
+    const existing = await prisma.user.findUnique({ where: { email: parsed.data.email } });
+    if (existing) {
+      return { error: 'An account with this email address already exists. Please sign in instead.' };
+    }
 
-  const user = await prisma.user.create({
-    data: {
-      name: parsed.data.name,
-      email: parsed.data.email,
-      passwordHash: hashPassword(parsed.data.password),
-      role: parsed.data.role,
-      isVerified: parsed.data.role === UserRole.LEARNER || parsed.data.role === UserRole.DONOR,
-      isActive: true,
-    },
-  });
-
-  if (parsed.data.role === UserRole.VOLUNTEER) {
-    await prisma.volunteer.create({
+    user = await prisma.user.create({
       data: {
-        userId: user.id,
-        fullName: parsed.data.name,
-        skills: parsed.data.skills || 'Mathematics, Teaching',
-        subjects: parsed.data.subjects || 'Mathematics',
-        classes: parsed.data.classes || '6,7,8',
-        availability: 'Weekends (Saturday & Sunday)',
-        mode: 'online',
-        experienceYears: parsed.data.experienceYears ?? 1,
-        verificationStatus: VerificationStatus.PENDING,
-        contributionScore: 80,
+        name: parsed.data.name,
+        email: parsed.data.email,
+        passwordHash: hashPassword(parsed.data.password),
+        role: parsed.data.role,
+        isVerified: parsed.data.role === UserRole.LEARNER || parsed.data.role === UserRole.DONOR,
+        isActive: true,
       },
     });
-  } else if (parsed.data.role === UserRole.LEARNER) {
-    const firstInst = await prisma.institution.findFirst();
-    await prisma.learner.create({
-      data: {
-        userId: user.id,
-        displayName: parsed.data.name,
-        classLevel: parsed.data.classLevel || 8,
-        institutionId: firstInst?.id || 'inst-default',
-        rollAlias: `LRN-${Math.floor(100 + Math.random() * 900)}`,
-        streakDays: 1,
-      },
-    });
-  }
 
-  await setSessionUser(user.id);
-  revalidatePath('/');
+    if (parsed.data.role === UserRole.VOLUNTEER) {
+      await prisma.volunteer.create({
+        data: {
+          userId: user.id,
+          fullName: parsed.data.name,
+          skills: parsed.data.skills || 'Mathematics, Teaching',
+          subjects: parsed.data.subjects || 'Mathematics',
+          classes: parsed.data.classes || '6,7,8',
+          availability: 'Weekends (Saturday & Sunday)',
+          mode: 'online',
+          experienceYears: parsed.data.experienceYears ?? 1,
+          verificationStatus: VerificationStatus.PENDING,
+          contributionScore: 80,
+        },
+      });
+    } else if (parsed.data.role === UserRole.LEARNER) {
+      const firstInst = await prisma.institution.findFirst();
+      await prisma.learner.create({
+        data: {
+          userId: user.id,
+          displayName: parsed.data.name,
+          classLevel: parsed.data.classLevel || 8,
+          institutionId: firstInst?.id || 'inst-default',
+          rollAlias: `LRN-${Math.floor(100 + Math.random() * 900)}`,
+          streakDays: 1,
+        },
+      });
+    }
+
+    await setSessionUser(user.id);
+    revalidatePath('/');
+  } catch (err) {
+    console.error('Register DB error:', err);
+    return {
+      error:
+        'Database connection unavailable. On Vercel/production, connect a cloud PostgreSQL DATABASE_URL in Environment Variables.',
+    };
+  }
 
   const { destination } = resolvePostAuthDestination(user.role, redirectUrl);
   redirect(destination);

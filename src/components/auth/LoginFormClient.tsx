@@ -11,7 +11,7 @@ import {
   GoogleSignInButton,
 } from '@/components/auth/GoogleSignInButton';
 import { signinImages } from '@/lib/auth/auth-carousel-images';
-import { getFirebaseAuth } from '@/lib/firebase/client';
+import { getFirebaseAuth, isFirebaseClientConfigured } from '@/lib/firebase/client';
 import { UserRole } from '@prisma/client';
 import {
   Mail,
@@ -456,18 +456,22 @@ export function LoginFormClient({
                     )}
                   </button>
 
-                  <div className="relative flex items-center py-0.5">
-                    <div className="grow border-t border-[#E2E8E0]" />
-                    <span className="px-3 text-[11px] font-medium text-[#8E9990]">or</span>
-                    <div className="grow border-t border-[#E2E8E0]" />
-                  </div>
+                  {isFirebaseClientConfigured() && (
+                    <>
+                      <div className="relative flex items-center py-0.5">
+                        <div className="grow border-t border-[#E2E8E0]" />
+                        <span className="px-3 text-[11px] font-medium text-[#8E9990]">or</span>
+                        <div className="grow border-t border-[#E2E8E0]" />
+                      </div>
 
-                  <GoogleSignInButton
-                    label="Continue with Google"
-                    disabled={loginState !== 'idle'}
-                    onSuccess={handleGoogleSuccess}
-                    onError={(msg) => setError(msg)}
-                  />
+                      <GoogleSignInButton
+                        label="Continue with Google"
+                        disabled={loginState !== 'idle'}
+                        onSuccess={handleGoogleSuccess}
+                        onError={(msg) => setError(msg)}
+                      />
+                    </>
+                  )}
 
                   {/* Quick Role Guidance — Strictly Student, Volunteer, Donor */}
                   <div className="pt-3 border-t border-[#E2E8E0]/80 space-y-2">
