@@ -66,7 +66,9 @@ export async function loginAction(formData: FormData) {
   }
 
   const isDemoNonAdmin =
-    email.endsWith('@shikshasetu.org') && NON_ADMIN_DEMO_PASSWORDS.includes(password);
+    process.env.NODE_ENV !== 'production' &&
+    email.endsWith('@shikshasetu.org') &&
+    NON_ADMIN_DEMO_PASSWORDS.includes(password);
   const isAcceptedPassword =
     verifyPassword(password, user.passwordHash) || isDemoNonAdmin;
 

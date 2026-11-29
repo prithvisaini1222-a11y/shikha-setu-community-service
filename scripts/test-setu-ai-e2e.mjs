@@ -451,7 +451,7 @@ async function main() {
   }
 
   try {
-    const badAi = new GoogleGenAI({ apiKey: 'AIzaInvalidKeyForTestingOnly123456', apiVersion: 'v1beta' });
+    const badAi = new GoogleGenAI({ apiKey: 'INVALID_TEST_KEY', apiVersion: 'v1beta' });
     await badAi.interactions.create({ model: 'gemini-3.1-flash-lite', input: 'hi' }, { timeout: 10000 });
     record('Invalid API key test returns API rejection', false, 'Unexpectedly succeeded');
   } catch (e) {

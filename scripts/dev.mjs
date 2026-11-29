@@ -214,7 +214,9 @@ async function main() {
 
     // 2. CONFIGURE DATABASE CONNECTION
     const dbUrl = `postgresql://postgres:postgres@127.0.0.1:${pgPort}/shikshasetu?schema=public&connection_limit=1&pgbouncer=true`;
+    const directDbUrl = `postgresql://postgres:postgres@127.0.0.1:${pgPort}/shikshasetu?schema=public`;
     process.env.DATABASE_URL = dbUrl;
+    process.env.DIRECT_URL = directDbUrl;
 
     // 3. FIND FREE NEXT.JS PORT
     console.log("\n[NEXT] Starting Next.js...");
@@ -248,6 +250,7 @@ async function main() {
           NEXTAUTH_URL: nextUrl,
           NEXT_PUBLIC_APP_URL: nextUrl,
           DATABASE_URL: dbUrl,
+          DIRECT_URL: directDbUrl,
         },
       }
     );
